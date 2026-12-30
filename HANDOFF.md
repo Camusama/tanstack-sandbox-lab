@@ -29,6 +29,18 @@
 
 固定存储用哪种服务主人没指定，现在选的是本机磁盘（`data/store`，可用 `STORE_DIR` 改）。
 
+## 正在做（2026-12-30）
+
+主人嫌固定存储放在本机太简陋，要搬到 **Cloudflare R2**（S3 接口），机器里真的挂载。
+
+- 私有桶 `tanstack-sandbox-lab` 已建好。主人别的桶不许碰。
+- 等主人在 R2 页面发一把只限这个桶的 Object Read & Write 钥匙，填进 `.env` 的 `R2_ACCESS_KEY_ID`、
+  `R2_SECRET_ACCESS_KEY`。wrangler 的登录发不了钥匙。
+- 已写 `src/store/r2.server.ts`：读写 R2，以及用主钥匙在本机签短期钥匙（限定目录和读写权限）。还没有接上。
+- 两家机器都有 `/dev/fuse` 和 sudo，能用 rclone 挂载；Sprites 要先装 fuse3。
+- 接下来：人设和记忆只读挂载；实测工作文件直接放挂载盘的速度，再定挂载还是同步；
+  把 `data/store` 的内容搬过去，R2 确认可用之前本机那份不删。
+
 ## 现在到哪一步
 
 全部做完，都真实跑过（2026-12-30）：
