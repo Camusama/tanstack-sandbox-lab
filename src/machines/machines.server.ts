@@ -63,9 +63,8 @@ export function machineService(
 
   const destroy = async (threadId: string, provider: ProviderId) => {
     if (record(threadId, provider)) await definition(provider).destroy(context(threadId))
-    const { deleteSnapshot } = providerEntry(provider)
-    if (deleteSnapshot)
-      for (const item of checkpoints.list(threadId, provider)) await deleteSnapshot(item.snapshotId)
+    for (const { snapshotId } of checkpoints.list(threadId, provider))
+      await providerEntry(provider).deleteSnapshot?.(snapshotId)
     checkpoints.clear(threadId, provider)
   }
 
