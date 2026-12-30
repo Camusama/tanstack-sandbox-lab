@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, Square } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { fenceUrls } from '../lib/markdown'
 import { machineKey, threadsQuery } from '../lib/queries'
 import type { Thread } from '../lib/types'
 import { setApproval } from '../server/functions'
@@ -77,7 +78,7 @@ export function Chat({ thread }: { thread: Thread }) {
             </div>
           )}
 
-          {messages.map((message) =>
+          {messages.map((message, position) =>
             message.role === 'user' ? (
               <div
                 key={message.id}
@@ -99,7 +100,7 @@ export function Chat({ thread }: { thread: Thread }) {
                             ),
                           }}
                         >
-                          {part.content}
+                          {fenceUrls(part.content)}
                         </Markdown>
                       </div>
                     ) : null
@@ -122,7 +123,7 @@ export function Chat({ thread }: { thread: Thread }) {
                           (item) =>
                             item.kind === 'server-tool-approval' && item.toolCallId === part.id,
                         )}
-                        busy={busy}
+                        busy={busy && position === messages.length - 1}
                       />
                     )
                   return null

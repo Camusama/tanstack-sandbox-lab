@@ -16,7 +16,7 @@ export function TerminalTab({ thread }: { thread: Thread }) {
   const [log, setLog] = useState<Array<Entry>>([])
   const [text, setText] = useState('')
   const [recall, setRecall] = useState(0)
-  const bottom = useRef<HTMLDivElement>(null)
+  const screen = useRef<HTMLDivElement>(null)
 
   const run = useMutation({
     mutationFn: (command: string) => execCommand({ data: { threadId: thread.id, command } }),
@@ -24,7 +24,9 @@ export function TerminalTab({ thread }: { thread: Thread }) {
     onSettled: () =>
       client.invalidateQueries({ queryKey: machineKey(thread.id, thread.provider) }),
   })
-  useEffect(() => bottom.current?.scrollIntoView({ block: 'end' }), [log, run.status])
+  useEffect(() => {
+    if (screen.current) screen.current.scrollTop = screen.current.scrollHeight
+  }, [log, run.status])
 
   const recallTo = (offset: number) => {
     const next = Math.min(Math.max(0, offset), log.length)
@@ -34,7 +36,11 @@ export function TerminalTab({ thread }: { thread: Thread }) {
 
   return (
     <>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 font-mono text-xs" aria-live="polite">
+      <div
+        ref={screen}
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 font-mono text-xs"
+        aria-live="polite"
+      >
         {log.length === 0 && !run.isPending && (
           <p className="font-sans text-[13px] text-muted">
             在 /workspace 里跑命令。每条都是新的 shell，要换目录就写成 cd 目录 && 命令。
@@ -59,7 +65,6 @@ export function TerminalTab({ thread }: { thread: Thread }) {
           <p className="animate-pulse text-muted">$ {run.variables}</p>
         )}
         <ErrorNote error={run.error} />
-        <div ref={bottom} />
       </div>
       <form
         className="flex items-center gap-2 border-t border-line p-3 font-mono text-xs"

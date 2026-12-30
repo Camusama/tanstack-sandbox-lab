@@ -13,6 +13,11 @@ export const Route = createRootRoute({
       { rel: 'icon', type: 'image/svg+xml', href: '/icon.svg' },
     ],
   }),
+  errorComponent: ({ error }) => (
+    <p role="alert" className="p-8">
+      页面出错了：{error instanceof Error ? error.message : String(error)}。刷新试试。
+    </p>
+  ),
   notFoundComponent: () => <p className="p-8">没有这个页面。</p>,
   component: () => (
     <html lang="zh-CN">
