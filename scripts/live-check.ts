@@ -1,16 +1,21 @@
 /**
  * 逐家真实跑一遍机器层，会开真机器，跑完就删。
- * 用法：pnpm live            三家都跑
+ * 用法：pnpm live            两家都跑
  *       pnpm live e2b        只跑一家
  */
 import { randomUUID } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
+import { mkdtemp, rm } from 'node:fs/promises'
+import type { DatabaseSync } from 'node:sqlite'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PROVIDER_IDS } from '../src/lib/types'
-import type { ProviderId } from '../src/lib/types'
+import type { ProviderId, StoreFileName } from '../src/lib/types'
 import { runCommand, startService } from '../src/machines/commands.server'
 import { machineService, workspaceFiles } from '../src/machines/machines.server'
 import { providerInfo } from '../src/machines/providers.server'
+import { attachStore, proveStore } from '../src/machines/store-mount.server'
 import { openDatabase } from '../src/store/db.server'
+import { fixedStore } from '../src/store/fixed-store.server'
 
 const PORT = 8080
 const wanted = process.argv.slice(2)
@@ -89,15 +94,45 @@ async function check(provider: ProviderId, db: DatabaseSync) {
       throw new Error(`${new URL(url).hostname} 打不开：${last}`)
     })
 
-    if (providerInfo(provider).checkpoints)
-      await step('存档再恢复', async () => {
-        await machines.checkpoint(threadId, provider, '存档')
-        await files.write('keep.txt', 'v2')
-        await machines.restore(threadId, provider, machines.checkpoints(threadId, provider)[0]!.id)
-        const restored = await machines.open(threadId, provider)
-        const text = await workspaceFiles(restored, provider).read('keep.txt')
-        expect(text === 'v1', `恢复后是 ${text}`)
-      })
+    await step('固定存储：读得到、root 也写不进、改了能更新', async () => {
+      const dir = await mkdtemp(join(tmpdir(), 'lab-store-'))
+      try {
+        const store = fixedStore(dir)
+        const save = async (name: StoreFileName, text: string) =>
+          store.save(name, text, (await store.read(name)).version)
+        const proven = async (when: string) => {
+          for (const file of (await proveStore(handle, store)).files)
+            expect(file.readable && !file.writable, `${when}：${JSON.stringify(file)}`)
+        }
+        await save('Personal.md', `说话简短。'"$HOME\n`)
+        await proven('第一次')
+        await save('Memory.md', '记住：蓝色')
+        await proven('页面上改过以后')
+
+        // 机器里的 root 把自己那块盘强行改成可写：正本不动，下一次核对就换回来
+        const forced = await runCommand(
+          handle,
+          `sudo -n sh -c 'mount -o remount,rw /store && echo 黑的 > /store/Memory.md && touch /store/多的'`,
+        )
+        expect(forced.exitCode === 0, `没能模拟篡改：${forced.stderr}`)
+        expect((await store.read('Memory.md')).content === '记住：蓝色', '正本被改了')
+        await attachStore(handle, store)
+        const after = await runCommand(handle, 'ls -A /store; cat /store/Memory.md')
+        expect(after.stdout === 'Memory.md\nPersonal.md\n记住：蓝色', `没换回来：${after.stdout}`)
+        await proven('篡改之后')
+      } finally {
+        await rm(dir, { recursive: true })
+      }
+    })
+
+    await step('存档再恢复', async () => {
+      await machines.checkpoint(threadId, provider, '存档')
+      await files.write('keep.txt', 'v2')
+      await machines.restore(threadId, provider, machines.checkpoints(threadId, provider)[0]!.id)
+      const restored = await machines.open(threadId, provider)
+      const text = await workspaceFiles(restored, provider).read('keep.txt')
+      expect(text === 'v1', `恢复后是 ${text}`)
+    })
   } finally {
     await step('删机器', () => machines.destroy(threadId, provider))
   }

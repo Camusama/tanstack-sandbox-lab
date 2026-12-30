@@ -18,8 +18,7 @@ export function clip(text: string, limit = OUTPUT_LIMIT): { text: string; trunca
 }
 
 /**
- * 时限由机器里的 timeout 执行，不靠本机断开连接：
- * Cloudflare 那家命令发出去就收不回来，只有这样三家才都停得下来。
+ * 时限由机器里的 timeout 执行，不靠本机断开连接，本机这边断了也停得下来。
  */
 export async function runCommand(
   handle: SandboxHandle,

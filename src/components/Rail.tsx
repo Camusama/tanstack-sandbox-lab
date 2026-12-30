@@ -4,6 +4,7 @@ import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { threadsQuery } from '../lib/queries'
 import type { Thread } from '../lib/types'
 import { deleteThread, renameThread } from '../server/functions'
+import { StoreCards } from './StoreCards'
 import { Button, ErrorNote, IconButton, ProviderDot } from './ui'
 
 export function Rail({
@@ -37,6 +38,7 @@ export function Rail({
           />
         ))}
       </ul>
+      <StoreCards />
     </>
   )
 }

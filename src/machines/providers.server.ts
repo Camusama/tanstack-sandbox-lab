@@ -1,9 +1,8 @@
-/** 三家沙箱的配置。加一家只改这一个文件和 lib/types.ts 里的 PROVIDER_IDS。 */
+/** 两家沙箱的配置。加一家只改这一个文件和 lib/types.ts 里的 PROVIDER_IDS。 */
 import { e2bSandbox } from '@tanstack/ai-sandbox-e2b'
 import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import { Sandbox as E2B } from 'e2b'
 import type { ProviderId, ProviderInfo } from '../lib/types'
-import { CLOUDFLARE_CAPABILITIES, remoteCloudflareSandbox } from './remote-cloudflare.server'
 import { restoreSprite, sprites, SPRITES_ROOT } from './sprites.server'
 
 const env = (name: string) => process.env[name]?.trim() ?? ''
@@ -23,7 +22,6 @@ const PROVIDERS: Record<ProviderId, ProviderEntry> = {
     label: 'Sprites',
     hint: '云端整机，闲置会睡，文件一直留在它自己的盘上',
     needs: ['SPRITES_API_KEY'],
-    checkpoints: true,
     previewPort: 8080,
     root: SPRITES_ROOT,
     open: () => sprites(env('SPRITES_API_KEY')),
@@ -36,7 +34,6 @@ const PROVIDERS: Record<ProviderId, ProviderEntry> = {
     label: 'E2B',
     hint: '云端微型虚拟机，闲置 10 分钟暂停，文件和内存都保留',
     needs: ['E2B_API_KEY'],
-    checkpoints: true,
     previewPort: null,
     root: '/home/user/workspace',
     open: () =>
@@ -50,19 +47,6 @@ const PROVIDERS: Record<ProviderId, ProviderEntry> = {
     deleteSnapshot: (snapshotId) =>
       E2B.deleteSnapshot(snapshotId, { apiKey: env('E2B_API_KEY') }),
   },
-  cloudflare: {
-    label: 'Cloudflare',
-    hint: 'Cloudflare 容器，闲置 20 分钟停下，停下后文件会清空',
-    needs: ['CLOUDFLARE_SANDBOX_URL', 'CLOUDFLARE_SANDBOX_TOKEN'],
-    checkpoints: CLOUDFLARE_CAPABILITIES.snapshots,
-    previewPort: null,
-    root: '/workspace',
-    open: () =>
-      remoteCloudflareSandbox({
-        url: env('CLOUDFLARE_SANDBOX_URL'),
-        token: env('CLOUDFLARE_SANDBOX_TOKEN'),
-      }),
-  },
 }
 
 function missing(id: ProviderId): string {
@@ -71,8 +55,8 @@ function missing(id: ProviderId): string {
 }
 
 export function providerInfo(id: ProviderId): ProviderInfo {
-  const { label, hint, checkpoints, previewPort } = PROVIDERS[id]
-  return { id, label, hint, checkpoints, previewPort, missing: missing(id) }
+  const { label, hint, previewPort } = PROVIDERS[id]
+  return { id, label, hint, previewPort, missing: missing(id) }
 }
 
 export function providerEntry(id: ProviderId): ProviderEntry {

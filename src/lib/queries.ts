@@ -1,8 +1,10 @@
 import { queryOptions } from '@tanstack/react-query'
-import { getMachine, listFiles, listProviders, listThreads } from '../server/functions'
+import { getMachine, listFiles, listProviders, listStore, listThreads } from '../server/functions'
 import type { ProviderId } from './types'
 
 export const threadsQuery = queryOptions({ queryKey: ['threads'], queryFn: () => listThreads() })
+
+export const storeQuery = queryOptions({ queryKey: ['store'], queryFn: () => listStore() })
 
 export const providersQuery = queryOptions({
   queryKey: ['providers'],

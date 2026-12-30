@@ -84,8 +84,6 @@ export function machineService(
       const { previewPort, label } = providerEntry(provider)
       if (previewPort !== null && port !== previewPort)
         throw new Error(`${label} 只能预览 ${previewPort} 端口，把服务改到这个端口再试`)
-      if (provider === 'cloudflare' && port === 3000)
-        throw new Error('Cloudflare 的 3000 端口被沙箱自己占用，换一个端口再试')
       const { url, headers } = await handle.ports.connect(port)
       return localPreview(url, headers ?? {})
     },

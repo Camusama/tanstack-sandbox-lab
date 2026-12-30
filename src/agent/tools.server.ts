@@ -9,10 +9,13 @@ import type { Thread } from '../lib/types'
 import { clip, MAX_TIMEOUT_S, runCommand, startService } from '../machines/commands.server'
 import { workspaceFiles } from '../machines/machines.server'
 import type { machineService } from '../machines/machines.server'
+import { attachStore } from '../machines/store-mount.server'
+import type { FixedStore } from '../store/fixed-store.server'
 
 export function machineTools(
   thread: Thread,
   machines: ReturnType<typeof machineService>,
+  store: FixedStore,
   signal: AbortSignal,
 ) {
   const { provider } = thread
@@ -25,6 +28,12 @@ export function machineTools(
       opening = undefined
       throw error
     }))
+  /** 跑命令前核对一次固定存储，回复到一半时在页面上改了，下一条命令就读到新的 */
+  const ready = async () => {
+    const handle = await machine()
+    await attachStore(handle, store)
+    return handle
+  }
   const files = async () => workspaceFiles(await machine(), provider)
 
   return [
@@ -69,7 +78,7 @@ export function machineTools(
     toolDefinition({
       name: 'run_command',
       description:
-        '在工作区里跑一条 bash 命令并等它结束。每次都是新的 shell，cd 和变量不会留到下一次。常驻的服务用 start_service',
+        '在工作区里跑一条 bash 命令并等它结束。/store 里的 Personal.md 和 Memory.md 能读不能写。每次都是新的 shell，cd 和变量不会留到下一次。常驻的服务用 start_service',
       inputSchema: z.object({
         command: z.string().min(1),
         timeoutSeconds: z
@@ -79,7 +88,7 @@ export function machineTools(
       }),
       needsApproval,
     }).server(async ({ command, timeoutSeconds }) =>
-      runCommand(await machine(), command, {
+      runCommand(await ready(), command, {
         signal,
         ...(timeoutSeconds ? { timeoutS: timeoutSeconds } : {}),
       }),
@@ -94,7 +103,7 @@ export function machineTools(
       }),
       needsApproval,
     }).server(async ({ command, port }) => {
-      const result = await startService(await machine(), command, port, signal)
+      const result = await startService(await ready(), command, port, signal)
       if (!result.ready) throw new Error(`端口 ${port} 30 秒内没有回应。日志：\n${result.log}`)
       return result
     }),

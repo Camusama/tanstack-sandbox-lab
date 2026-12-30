@@ -56,20 +56,20 @@ test('同一条对话一直用同一台，服务重启后也是', async () => {
 test('换一家、换一条对话都是另一台，换回来还是原来那台', async () => {
   const machines = machineService(openDatabase(':memory:'), fake)
   const sprites = await machines.open('t1', 'sprites')
-  const cloudflare = await machines.open('t1', 'cloudflare')
+  const e2b = await machines.open('t1', 'e2b')
   const other = await machines.open('t2', 'sprites')
-  expect(new Set([sprites.id, cloudflare.id, other.id]).size).toBe(3)
+  expect(new Set([sprites.id, e2b.id, other.id]).size).toBe(3)
   expect((await machines.open('t1', 'sprites')).id).toBe(sprites.id)
-  expect(machines.status('t1', 'cloudflare').sandboxId).toBe(cloudflare.id)
+  expect(machines.status('t1', 'e2b').sandboxId).toBe(e2b.id)
 })
 
 test('机器自己没了就重新建一台', async () => {
   const machines = machineService(openDatabase(':memory:'), fake)
-  const first = await machines.open('t1', 'cloudflare')
+  const first = await machines.open('t1', 'e2b')
   alive.delete(first.id)
-  const second = await machines.open('t1', 'cloudflare')
+  const second = await machines.open('t1', 'e2b')
   expect(second.id).not.toBe(first.id)
-  expect(machines.status('t1', 'cloudflare').sandboxId).toBe(second.id)
+  expect(machines.status('t1', 'e2b').sandboxId).toBe(second.id)
 })
 
 test('同时要机器也只建一台', async () => {
@@ -81,13 +81,13 @@ test('同时要机器也只建一台', async () => {
 
 test('删机器没成功时登记还在，之后能再删', async () => {
   const machines = machineService(openDatabase(':memory:'), fake)
-  await machines.open('t1', 'cloudflare')
+  await machines.open('t1', 'e2b')
   destroyFails = true
-  await expect(machines.destroy('t1', 'cloudflare')).rejects.toThrow('网络断了')
-  expect(machines.status('t1', 'cloudflare').sandboxId).not.toBeNull()
+  await expect(machines.destroy('t1', 'e2b')).rejects.toThrow('网络断了')
+  expect(machines.status('t1', 'e2b').sandboxId).not.toBeNull()
   destroyFails = false
-  await machines.destroy('t1', 'cloudflare')
-  expect(machines.status('t1', 'cloudflare').sandboxId).toBeNull()
+  await machines.destroy('t1', 'e2b')
+  expect(machines.status('t1', 'e2b').sandboxId).toBeNull()
   expect(alive.size).toBe(0)
 })
 

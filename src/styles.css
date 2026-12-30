@@ -16,7 +16,6 @@
   --ok: light-dark(#1c7a45, #6fce98);
   --sprites: light-dark(#7a4fd6, #b59bff);
   --e2b: light-dark(#1c7a45, #6fce98);
-  --cloudflare: light-dark(#cc5a00, #ff9d4d);
 }
 
 @theme inline {

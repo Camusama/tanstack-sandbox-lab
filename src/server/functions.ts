@@ -1,14 +1,23 @@
 /** 页面能调的服务端动作（TanStack Start server function）。 */
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { APPROVAL_MODES, PROVIDER_IDS } from '../lib/types'
+import { APPROVAL_MODES, PROVIDER_IDS, STORE_FILES } from '../lib/types'
 import { runCommand } from '../machines/commands.server'
 import { workspaceFiles } from '../machines/machines.server'
 import { providerInfo } from '../machines/providers.server'
+import { attachStore, proveStore } from '../machines/store-mount.server'
 import { lab, requireIdle, requireThread } from './lab.server'
 
 const threadId = z.object({ threadId: z.string() })
 const filePath = threadId.extend({ path: z.string().max(1000) })
+
+/** 要跑命令的机器：开好，并且接上最新的固定存储 */
+async function readyMachine(id: string) {
+  const { provider } = requireThread(id)
+  const handle = await lab().machines.open(id, provider)
+  await attachStore(handle, lab().store)
+  return handle
+}
 
 async function filesOf(id: string) {
   const { provider } = requireThread(id)
@@ -50,6 +59,25 @@ export const deleteThread = createServerFn({ method: 'POST' })
     lab().threads.remove(data.threadId)
   })
 
+// ---- 固定存储 ----
+
+export const listStore = createServerFn().handler(() => lab().store.list())
+
+/** 全项目唯一能改固定存储的地方，只有页面会调。 */
+export const saveStoreFile = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({ name: z.enum(STORE_FILES), content: z.string(), baseVersion: z.string() }),
+  )
+  .handler(({ data }) => lab().store.save(data.name, data.content, data.baseVersion))
+
+/** 在这条对话的机器里真的读一遍、写一遍 */
+export const checkStore = createServerFn({ method: 'POST' })
+  .validator(threadId)
+  .handler(async ({ data }) => {
+    const { provider } = requireThread(data.threadId)
+    return proveStore(await lab().machines.open(data.threadId, provider), lab().store)
+  })
+
 // ---- 机器 ----
 
 export const switchProvider = createServerFn({ method: 'POST' })
@@ -75,8 +103,7 @@ export const getMachine = createServerFn()
 export const startMachine = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
-    const { provider } = requireThread(data.threadId)
-    await lab().machines.open(data.threadId, provider)
+    await readyMachine(data.threadId)
   })
 
 export const destroyMachine = createServerFn({ method: 'POST' })
@@ -89,10 +116,7 @@ export const destroyMachine = createServerFn({ method: 'POST' })
 
 export const execCommand = createServerFn({ method: 'POST' })
   .validator(threadId.extend({ command: z.string().trim().min(1).max(20_000) }))
-  .handler(async ({ data }) => {
-    const { provider } = requireThread(data.threadId)
-    return runCommand(await lab().machines.open(data.threadId, provider), data.command)
-  })
+  .handler(async ({ data }) => runCommand(await readyMachine(data.threadId), data.command))
 
 export const openPreview = createServerFn({ method: 'POST' })
   .validator(threadId.extend({ port: z.number().int().min(1024).max(65535) }))

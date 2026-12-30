@@ -1,6 +1,7 @@
 /** 服务端的单例，路由和 server function 都从这里取。 */
 import { sqlitePersistence } from '../store/chat-persistence.server'
 import { database } from '../store/db.server'
+import { fixedStore } from '../store/fixed-store.server'
 import { threadStore } from '../store/threads.server'
 import { machineService } from '../machines/machines.server'
 import type { Thread } from '../lib/types'
@@ -11,6 +12,7 @@ function build() {
     persistence: sqlitePersistence(db),
     threads: threadStore(db),
     machines: machineService(db),
+    store: fixedStore(),
   }
 }
 
