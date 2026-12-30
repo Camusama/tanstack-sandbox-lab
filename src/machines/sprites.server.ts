@@ -1,0 +1,84 @@
+/**
+ * 官方 spritesSandbox 外面包一层。
+ *
+ * Sprites 2（API 2026-12-01）去掉了读文件和列目录的接口，恢复存档也换了地址；
+ * @tanstack/ai-sandbox-sprites 1.1.0 还在用老的，会得到 409 unsupported_on_sprites_2。
+ * 这里只换掉这三处：读和列改成跑命令，恢复直接调新接口。官方包跟上以后可以整个删掉。
+ */
+import { randomUUID } from 'node:crypto'
+import { spritesSandbox } from '@tanstack/ai-sandbox-sprites'
+import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
+
+export const SPRITES_ROOT = '/home/sprite/workspace'
+const API = 'https://api.sprites.dev/v1/sprites'
+
+const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`
+
+function adapt(handle: SandboxHandle): SandboxHandle {
+  const real = (path: string) => path.replace(/^\/workspace(?=\/|$)/, SPRITES_ROOT)
+  /** 内容走 base64，二进制和奇怪的文件名都不会在路上变样 */
+  const output = async (command: string, signal?: AbortSignal): Promise<Buffer> => {
+    const result = await handle.process.exec(command, { ...(signal ? { signal } : {}) })
+    if (result.exitCode !== 0)
+      throw new Error(result.stderr.trim() || result.stdout.trim() || `退出码 ${result.exitCode}`)
+    return Buffer.from(result.stdout, 'base64')
+  }
+  handle.fs.readBytes = async (path, options) =>
+    new Uint8Array(await output(`base64 < ${quote(real(path))}`, options?.signal))
+  handle.fs.read = async (path, options) =>
+    new TextDecoder().decode(await handle.fs.readBytes(path, options))
+  handle.fs.list = async (path, options) => {
+    const listing = await output(
+      `cd ${quote(real(path))} && find . -mindepth 1 -maxdepth 1 -printf '%Y%f\\0' | base64`,
+      options?.signal,
+    )
+    return listing
+      .toString('utf8')
+      .split('\0')
+      .filter(Boolean)
+      .map((entry) => ({
+        name: entry.slice(1),
+        path: `${path.replace(/\/$/, '')}/${entry.slice(1)}`,
+        type: entry[0] === 'd' ? ('dir' as const) : ('file' as const),
+      }))
+  }
+  return handle
+}
+
+export function sprites(apiKey: string): SandboxProvider {
+  // urlAuth: 'sprite' 表示机器的网址要带令牌才打得开，预览由本机转发带上。
+  const official = spritesSandbox({ apiKey, workdir: SPRITES_ROOT, urlAuth: 'sprite' })
+  return {
+    name: official.name,
+    capabilities: () => official.capabilities(),
+    destroy: (input) => official.destroy(input),
+    // 令牌只许动 tslab- 开头的机器，和账号里别的项目隔开。
+    create: async (input) =>
+      adapt(await official.create({ ...input, id: `tslab-${input.id ?? randomUUID()}` })),
+    resume: async (input) => {
+      const handle = await official.resume(input)
+      return handle && adapt(handle)
+    },
+  }
+}
+
+/** 存档号是 `<机器名>#v3`。恢复会重启机器，存档之后的改动都没了。 */
+export async function restoreSprite(apiKey: string, snapshotId: string): Promise<void> {
+  const [name, id] = snapshotId.split('#')
+  const response = await fetch(`${API}/${encodeURIComponent(name!)}/restore`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${apiKey}`,
+      'content-type': 'application/json',
+      'sprites-api-version': '2026-12-01',
+    },
+    body: JSON.stringify({ id }),
+    signal: AbortSignal.timeout(300_000),
+  })
+  const text = await response.text()
+  if (!response.ok) throw new Error(`Sprites 恢复失败（${response.status}）：${text.slice(0, 200)}`)
+  // 开始之后才失败的话，状态码仍是 200，结果写在流的最后几行里
+  const events = text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as { type: string })
+  if (!events.some(({ type }) => type === 'restore'))
+    throw new Error(`Sprites 恢复没有完成：${text.slice(-200)}`)
+}

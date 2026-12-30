@@ -20,7 +20,6 @@ export type CloudflareRequest =
   | { op: 'remove'; path: string }
   | { op: 'rename'; from: string; to: string }
   | { op: 'exists'; path: string }
-  | { op: 'preview'; port: number }
 
 export type CloudflareReply = { ok: true; value?: unknown } | { ok: false; error: string }
 
@@ -31,3 +30,5 @@ export type CloudflareExecLine =
   | { error: string }
 
 export const sandboxPath = (id: string) => `/v1/sandboxes/${encodeURIComponent(id)}`
+/** 这个地址下面的请求原样转到机器里的端口 */
+export const portPath = (id: string, port: number) => `${sandboxPath(id)}/ports/${port}`

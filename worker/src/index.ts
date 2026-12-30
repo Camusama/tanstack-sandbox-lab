@@ -126,16 +126,19 @@ async function handle(
       return reply({ ok: true })
     case 'exists':
       return reply({ ok: true, value: await fs.exists(request.path) })
-    case 'preview': {
-      // 快速隧道只在 RPC 传输上有，且同一台机器每次都要用同一种传输。
-      const tunnel = await getSandbox(env.Sandbox, id, { transport: 'rpc' }).tunnels.get(
-        request.port,
-      )
-      return reply({ ok: true, value: tunnel.url })
-    }
     default:
       return reply({ ok: false, error: '不认识的动作' }, 400)
   }
+}
+
+/** 把请求原样送进机器里的端口。口令到这里为止，不交给机器里的程序。 */
+function forward(request: Request, id: string, port: number, path: string, env: Env) {
+  const inner = new Request(`http://localhost:${port}${path}${new URL(request.url).search}`, request)
+  inner.headers.delete('authorization')
+  const sandbox = getSandbox(env.Sandbox, id, { transport: 'rpc' })
+  return request.headers.get('upgrade')?.toLowerCase() === 'websocket'
+    ? sandbox.wsConnect(inner, port)
+    : sandbox.containerFetch(inner, port)
 }
 
 export default {
@@ -144,6 +147,8 @@ export default {
       return reply({ ok: false, error: '口令不对' }, 401)
     const path = new URL(request.url).pathname
     if (request.method === 'GET' && path === '/health') return reply({ ok: true })
+    const target = /^\/v1\/sandboxes\/([a-z0-9-]{1,63})\/ports\/(\d{4,5})(\/.*)?$/.exec(path)
+    if (target) return forward(request, target[1]!, Number(target[2]), target[3] ?? '/', env)
     const id = /^\/v1\/sandboxes\/([a-z0-9-]{1,63})$/.exec(path)?.[1]
     if (request.method !== 'POST' || !id) return reply({ ok: false, error: '没有这个地址' }, 404)
     try {

@@ -127,7 +127,6 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
             {preview.isPending ? '正在取网址…' : '拿网址'}
           </Button>
         </form>
-        <p className="text-xs text-muted">拿到的是公开网址，知道网址的人都能打开。</p>
         {preview.data && (
           <a
             href={preview.data}
@@ -139,6 +138,9 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
             {preview.data}
           </a>
         )}
+        <p className="text-xs text-muted">
+          网址只有这台电脑能打开，服务重启后要重新拿。
+        </p>
         <ErrorNote error={preview.error} />
       </section>
 

@@ -101,9 +101,8 @@ export function machineTools(
 
     toolDefinition({
       name: 'open_preview',
-      description: '给一个已经启动的端口拿到公开网址，任何知道网址的人都能打开',
+      description: '给一个已经启动的端口拿到预览网址。只有用户这台电脑能打开',
       inputSchema: z.object({ port: z.number().int().min(1024).max(65535) }),
-      needsApproval,
     }).server(async ({ port }) => ({
       url: await machines.preview(await machine(), provider, port),
     })),

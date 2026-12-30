@@ -11,6 +11,7 @@ import type { Checkpoint, FileEntry, Machine, ProviderId } from '../lib/types'
 import { sqliteInstanceStore } from '../store/instances.server'
 import { checkpointStore } from '../store/threads.server'
 import { workspacePath } from './paths'
+import { localPreview } from './preview-proxy.server'
 import { providerEntry, providerRoot } from './providers.server'
 
 const READ_LIMIT = 512 * 1024
@@ -81,13 +82,13 @@ export function machineService(
     },
 
     async preview(handle: SandboxHandle, provider: ProviderId, port: number): Promise<string> {
-      const { previewPort, beforePreview, label } = providerEntry(provider)
+      const { previewPort, label } = providerEntry(provider)
       if (previewPort !== null && port !== previewPort)
         throw new Error(`${label} 只能预览 ${previewPort} 端口，把服务改到这个端口再试`)
       if (provider === 'cloudflare' && port === 3000)
         throw new Error('Cloudflare 的 3000 端口被沙箱自己占用，换一个端口再试')
-      await beforePreview?.(handle.id)
-      return (await handle.ports.connect(port)).url
+      const { url, headers } = await handle.ports.connect(port)
+      return localPreview(url, headers ?? {})
     },
 
     checkpoints: (threadId: string, provider: ProviderId): Array<Checkpoint> =>

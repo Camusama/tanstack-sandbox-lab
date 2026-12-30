@@ -7,12 +7,13 @@ import type {
   ExecResult,
   ProcessOptions,
   SandboxCapabilities,
+  SandboxChannel,
   SandboxFsStat,
   SandboxHandle,
   SandboxProvider,
   SpawnHandle,
 } from '@tanstack/ai-sandbox'
-import { sandboxPath } from '../lib/cloudflare-protocol'
+import { portPath, sandboxPath } from '../lib/cloudflare-protocol'
 import type {
   CloudflareExecLine,
   CloudflareReply,
@@ -48,6 +49,13 @@ class WorkerClient {
   private readonly base: string
   constructor(private readonly config: RemoteCloudflareConfig) {
     this.base = config.url.replace(/\/+$/, '')
+  }
+
+  port(id: string, port: number): SandboxChannel {
+    return {
+      url: this.base + portPath(id, port),
+      headers: { authorization: `Bearer ${this.config.token}` },
+    }
   }
 
   async send(id: string, body: CloudflareRequest, signal?: AbortSignal): Promise<Response> {
@@ -207,9 +215,7 @@ function openHandle(client: WorkerClient, id: string): SandboxHandle {
       exists: (path, options) => client.call<boolean>(id, { op: 'exists', path }, options?.signal),
     },
     ports: {
-      connect: async (port, options) => ({
-        url: await client.call<string>(id, { op: 'preview', port }, options?.signal),
-      }),
+      connect: (port) => Promise.resolve(client.port(id, port)),
     },
     env: { set: (vars) => client.call(id, { op: 'env', vars }) },
     destroy: () => client.call(id, { op: 'destroy' }),

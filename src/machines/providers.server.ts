@@ -1,10 +1,10 @@
 /** 三家沙箱的配置。加一家只改这一个文件和 lib/types.ts 里的 PROVIDER_IDS。 */
 import { e2bSandbox } from '@tanstack/ai-sandbox-e2b'
-import { SpritesClient, spritesSandbox } from '@tanstack/ai-sandbox-sprites'
 import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import { Sandbox as E2B } from 'e2b'
 import type { ProviderId, ProviderInfo } from '../lib/types'
 import { CLOUDFLARE_CAPABILITIES, remoteCloudflareSandbox } from './remote-cloudflare.server'
+import { restoreSprite, sprites, SPRITES_ROOT } from './sprites.server'
 
 const env = (name: string) => process.env[name]?.trim() ?? ''
 const minutes = (n: number) => n * 60_000
@@ -14,8 +14,6 @@ interface ProviderEntry extends Omit<ProviderInfo, 'id' | 'missing'> {
   /** /workspace 在这家机器上的真实位置，命令输出里会看到它 */
   root: string
   open: () => SandboxProvider
-  /** 官方 provider 之外多做的一步：预览前把地址放开 */
-  beforePreview?: (sandboxId: string) => Promise<void>
   restore?: (handle: SandboxHandle, snapshotId: string) => Promise<SandboxHandle>
   deleteSnapshot?: (snapshotId: string) => Promise<unknown>
 }
@@ -27,21 +25,10 @@ const PROVIDERS: Record<ProviderId, ProviderEntry> = {
     needs: ['SPRITES_API_KEY'],
     checkpoints: true,
     previewPort: 8080,
-    root: '/home/sprite/workspace',
-    // 建机器时地址只给自己用，点了预览才公开（见 beforePreview）。
-    open: () =>
-      spritesSandbox({
-        apiKey: env('SPRITES_API_KEY'),
-        workdir: '/home/sprite/workspace',
-        urlAuth: 'sprite',
-      }),
-    beforePreview: (sandboxId) =>
-      new SpritesClient({ apiKey: env('SPRITES_API_KEY') }).setUrlAuth(sandboxId, 'public'),
+    root: SPRITES_ROOT,
+    open: () => sprites(env('SPRITES_API_KEY')),
     restore: async (handle, snapshotId) => {
-      const sprite = handle as SandboxHandle & {
-        restoreCheckpoint: (id: string) => Promise<void>
-      }
-      await sprite.restoreCheckpoint(snapshotId)
+      await restoreSprite(env('SPRITES_API_KEY'), snapshotId)
       return handle
     },
   },
