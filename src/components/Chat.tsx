@@ -9,11 +9,13 @@ import { machineKey, threadsQuery } from '../lib/queries'
 import type { Thread } from '../lib/types'
 import { setApproval } from '../server/functions'
 import { ToolCard } from './ToolCard'
+import { WorkStatus } from './Work'
 import { Button, ErrorNote } from './ui'
 
 const connection = fetchServerSentEvents('/api/chat', { cancelUrl: '/api/chat/cancel' })
 
 const EXAMPLES = [
+  '用一个脚本写 12 章的小故事，每 4 秒写一章存成一个文件，重跑时跳过写好的',
   '看看这台机器是什么系统，装了哪些语言',
   '写一个倒计时网页，跑起来给我网址',
   '用 Python 算前 20 个质数，把脚本存下来',
@@ -190,7 +192,8 @@ function Composer({
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-2 px-4 pb-4 sm:px-6">
+    <div className="mx-auto w-full max-w-3xl space-y-2 px-4 pt-2 pb-4 sm:px-6">
+      <WorkStatus thread={thread} />
       <ErrorNote error={approval.error} />
       <form
         className="rounded-lg border border-line bg-panel p-2 focus-within:border-accent"

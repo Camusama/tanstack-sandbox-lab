@@ -2,10 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
 import { machineKey, machineQuery } from '../lib/queries'
-import { STORE_MOUNT } from '../lib/types'
 import type { ProviderInfo, Thread } from '../lib/types'
 import {
-  checkStore,
   createCheckpoint,
   destroyMachine,
   openPreview,
@@ -13,6 +11,7 @@ import {
   startMachine,
 } from '../server/functions'
 import { Button, ErrorNote } from './ui'
+import { WorkSection } from './Work'
 
 const time = (at: number) =>
   new Date(at).toLocaleString('zh-CN', {
@@ -36,7 +35,6 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
     onSuccess: () => {
       setConfirm(null)
       preview.reset()
-      proof.reset()
     },
     onSettled: refresh,
   })
@@ -53,28 +51,40 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
     onSuccess: () => {
       setConfirm(null)
       preview.reset()
-      proof.reset()
     },
     onSettled: refresh,
   })
-  const proof = useMutation({ mutationFn: () => checkStore({ data }), onSettled: refresh })
   const busy =
-    proof.isPending ||
     start.isPending || destroy.isPending || save.isPending || restore.isPending || preview.isPending
 
   if (!machine.data) return <div className="p-4"><ErrorNote error={machine.error} /></div>
   const { sandboxId, lastUsedAt, checkpoints } = machine.data
 
+  const storage = (
+    <WorkSection
+      key={thread.provider}
+      thread={thread}
+      provider={provider}
+      sandboxId={sandboxId}
+      busy={busy}
+      onRecover={() => start.mutate()}
+      onChange={refresh}
+    />
+  )
+
   if (!sandboxId)
     return (
+      <div className="divide-y divide-line">
       <div className="space-y-3 p-4">
         <p>
-          这条对话在 {provider.label} 还没有机器。让它跑命令或读写文件时会自动开，也可以现在就开。
+          这条对话在 {provider.label} 现在没有机器。让它跑命令或读写文件时会自动开，也可以现在就开。固定存储里有文件的话会先放回去。
         </p>
         <Button look="primary" onClick={() => start.mutate()} disabled={busy}>
           {start.isPending ? '正在开机…' : '开一台'}
         </Button>
         <ErrorNote error={start.error} />
+      </div>
+      {storage}
       </div>
     )
 
@@ -89,7 +99,7 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
         </dl>
         {confirm === 'destroy' ? (
           <div className="space-y-2">
-            <p>删掉这台机器、里面的文件和它的存档？删了找不回来，对话会留着。</p>
+            <p>删掉这台机器和它的存档？工作区的文件会先存进固定存储，下次开机器时放回来；装过的软件不会回来。</p>
             <div className="flex gap-2">
               <Button look="danger" onClick={() => destroy.mutate()} disabled={busy}>
                 {destroy.isPending ? '正在删…' : '删除'}
@@ -104,8 +114,10 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
             删除机器
           </Button>
         )}
-        <ErrorNote error={destroy.error} />
+        <ErrorNote error={destroy.error ?? start.error} />
       </section>
+
+      {storage}
 
       <section className="space-y-3 p-4">
         <h2 className="font-medium">预览网页</h2>
@@ -148,37 +160,6 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
           网址只有这台电脑能打开，服务重启后要重新拿。
         </p>
         <ErrorNote error={preview.error} />
-      </section>
-
-      <section className="space-y-3 p-4">
-        <h2 className="font-medium">固定存储</h2>
-        <p className="text-[13px] text-muted">
-          人设和记忆挂在机器的 {STORE_MOUNT}，只读。每条命令之前都会核对，保证是最新的。
-        </p>
-        <Button onClick={() => proof.mutate()} disabled={busy}>
-          {proof.isPending ? '正在试…' : '在机器里试读写'}
-        </Button>
-        {proof.data && (
-          <ul className="space-y-2">
-            {proof.data.files.map((file) => (
-              <li key={file.name} className="rounded-md border border-line px-3 py-2 text-[13px]">
-                <p className="font-mono text-xs">
-                  {STORE_MOUNT}/{file.name}
-                </p>
-                <p className={file.readable ? 'text-ok' : 'text-danger'}>
-                  {file.readable ? '读得到，和存储里的一样' : '读到的和存储里的不一样'}
-                </p>
-                <p className={file.writable ? 'text-danger' : 'text-ok'}>
-                  {file.writable ? '居然写进去了' : '用 root 也写不进'}
-                </p>
-                {file.refusal && (
-                  <p className="font-mono text-xs break-words text-muted">{file.refusal}</p>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        <ErrorNote error={proof.error} />
       </section>
 
       <section className="space-y-3 p-4">

@@ -3,15 +3,18 @@ import { sqlitePersistence } from '../store/chat-persistence.server'
 import { database } from '../store/db.server'
 import { fixedStore } from '../store/fixed-store.server'
 import { threadStore } from '../store/threads.server'
+import { workStore } from '../store/work-store.server'
 import { machineService } from '../machines/machines.server'
 import type { Thread } from '../lib/types'
 
 function build() {
   const db = database()
+  const work = workStore()
   return {
     persistence: sqlitePersistence(db),
     threads: threadStore(db),
-    machines: machineService(db),
+    machines: machineService(db, work),
+    work,
     store: fixedStore(),
   }
 }

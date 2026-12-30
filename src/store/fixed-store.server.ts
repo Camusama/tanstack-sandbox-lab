@@ -3,7 +3,8 @@
  *
  * 正本在本机磁盘上，由这个服务保管，机器开没开、删没删都不影响它。
  * 只有页面能改（server/functions.ts 的 saveStoreFile）。机器和 agent 都拿不到写它的办法：
- * 机器里只有一份只读的拷贝，方向永远是从这里到机器，没有任何代码从机器往回取。
+ * 机器里只有一份只读的拷贝，这两个文件的方向永远是从这里到机器，没有任何代码从机器往回取。
+ * 任务做出来的文件是另一块，在 work-store.server.ts。
  */
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
@@ -13,7 +14,9 @@ import type { StoreFile, StoreFileName } from '../lib/types'
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 
-export function fixedStore(dir = process.env.STORE_DIR?.trim() || 'data/store') {
+export const storeDir = () => resolve(process.env.STORE_DIR?.trim() || 'data/store')
+
+export function fixedStore(dir = storeDir()) {
   const root = resolve(dir)
 
   const read = async (name: StoreFileName): Promise<StoreFile> => {
@@ -30,6 +33,7 @@ export function fixedStore(dir = process.env.STORE_DIR?.trim() || 'data/store') 
   let saving: Promise<unknown> = Promise.resolve()
 
   return {
+    root,
     read,
     list: () => Promise.all(STORE_FILES.map(read)),
 

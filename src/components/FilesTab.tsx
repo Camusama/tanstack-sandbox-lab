@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, File, FilePlus, Folder, FolderPlus, Pencil, RefreshCw, Trash2 } from 'lucide-react'
-import { filesQuery, machineKey, machineQuery } from '../lib/queries'
+import { filesQuery, machineKey, machineQuery, workQuery } from '../lib/queries'
 import type { FileEntry, Thread } from '../lib/types'
 import { makeDirectory, readFile, removeFile, renameFile, writeFile } from '../server/functions'
 import { Button, ErrorNote, IconButton } from './ui'
@@ -20,8 +20,16 @@ export function FilesTab({ thread }: { thread: Thread }) {
   const [dir, setDir] = useState('.')
   const machine = useQuery(machineQuery(thread.id, thread.provider))
 
+  const saved = useQuery(workQuery(thread.id)).data?.save?.files.length
+
   if (!machine.data?.sandboxId)
-    return <p className="p-4 text-muted">还没有机器，开了机才有文件。</p>
+    return (
+      <p className="p-4 text-muted">
+        {saved
+          ? `现在没有机器。固定存储里有 ${saved} 个文件，开机时会放回来。`
+          : '还没有机器，开了机才有文件。'}
+      </p>
+    )
   if (open !== null)
     return <Editor key={open} thread={thread} path={open} onClose={() => setOpen(null)} />
   return <Browser key={dir} thread={thread} dir={dir} onDir={setDir} onOpen={setOpen} />

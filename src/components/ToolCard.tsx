@@ -68,11 +68,13 @@ function Output({ value }: { value: unknown }) {
         {url}
       </a>
     )
+  if (field(value, 'interrupted') === 'true') return <p>{field(value, 'message')}</p>
   const exitCode = field(value, 'exitCode')
   if (exitCode) {
     const text = [field(value, 'stdout'), field(value, 'stderr')].filter(Boolean).join('\n')
     return (
       <>
+        {field(value, 'notice') && <p className="text-warn">{field(value, 'notice')}</p>}
         <Pre>{text || '（没有输出）'}</Pre>
         <p className={`text-xs ${exitCode === '0' ? 'text-muted' : 'text-danger'}`}>
           退出码 {exitCode}
@@ -104,6 +106,8 @@ export function ToolCard({
   const output =
     outcome && typeof outcome.content === 'string' ? parse(outcome.content) : call.output
   const exitCode = field(output, 'exitCode')
+  const interrupted = field(output, 'interrupted') === 'true'
+  const replaced = field(output, 'notice') !== ''
   const done = outcome !== undefined || call.output !== undefined
 
   const status = pending
@@ -112,14 +116,16 @@ export function ToolCard({
       ? '你拒绝了'
       : failed
         ? '失败'
-        : exitCode && exitCode !== '0'
+        : interrupted
+          ? '机器断了，已恢复'
+          : exitCode && exitCode !== '0'
           ? `退出码 ${exitCode}`
           : done
-            ? '完成'
+            ? replaced ? '完成，换过机器' : '完成'
             : busy
               ? '进行中'
               : '没做完'
-  const tone = pending
+  const tone = pending || interrupted || replaced
     ? 'text-warn'
     : failed || (exitCode && exitCode !== '0')
       ? 'text-danger'

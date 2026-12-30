@@ -83,3 +83,48 @@ export interface StoreProof {
     refusal: string
   }>
 }
+
+/**
+ * 工作文件：一条对话在 /workspace 里做出来的东西，也存进固定存储。
+ * 机器断了，新机器从这里把文件放回来接着做。
+ */
+export const WORK_SAVE_SECONDS = 5
+export const WORK_FILE_LIMIT = 5 * 1024 * 1024
+export const WORK_TOTAL_LIMIT = 100 * 1024 * 1024
+export const WORK_COUNT_LIMIT = 3000
+/** 能重新装出来的，不存 */
+export const WORK_IGNORED = ['node_modules', '.venv', 'venv', '__pycache__', '.cache']
+
+export interface WorkFile {
+  path: string
+  size: number
+  mode: string
+  hash: string
+}
+
+/** 某一刻整个工作区的样子 */
+export interface WorkSave {
+  id: string
+  at: number
+  provider: ProviderId
+  sandboxId: string
+  files: Array<WorkFile>
+  /** 没存的文件和原因 */
+  skipped: Array<{ path: string; reason: string }>
+}
+
+export type WorkEvent = { at: number; provider: ProviderId; sandboxId: string } & (
+  | { kind: 'started' }
+  /** during：命令还在跑的时候存的 */
+  | { kind: 'saved'; changed: number; removed: number; files: number; during: boolean }
+  | { kind: 'failed'; message: string }
+  | { kind: 'lost' }
+  | { kind: 'restored'; files: number; savedAt: number; savedOn: string }
+  | { kind: 'deleted' }
+)
+
+export interface WorkState {
+  save: WorkSave | null
+  /** 新的在前 */
+  events: Array<WorkEvent>
+}

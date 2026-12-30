@@ -67,3 +67,5 @@ export function providerEntry(id: ProviderId): ProviderEntry {
 
 /** 不检查配置，只为看静态信息 */
 export const providerRoot = (id: ProviderId) => PROVIDERS[id].root
+
+export const checkpointsOutliveMachine = (id: ProviderId) => Boolean(PROVIDERS[id].deleteSnapshot)

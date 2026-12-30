@@ -3,7 +3,11 @@
  *
  * Sprites 2（API 2026-12-01）去掉了读文件和列目录的接口，恢复存档也换了地址；
  * @tanstack/ai-sandbox-sprites 1.1.0 还在用老的，会得到 409 unsupported_on_sprites_2。
- * 这里只换掉这三处：读和列改成跑命令，恢复直接调新接口。官方包跟上以后可以整个删掉。
+ * 这里换掉这三处：读和列改成跑命令，恢复直接调新接口。
+ *
+ * 另外两处和官方不同，官方包跟上以后也要留着：
+ * - 名字带随机尾巴。机器断了马上重开时，老名字可能还没释放。
+ * - resume 只有在确实没有这台（404）时才说没有。官方把断网也当成没有，会误开新机器，丢下老的继续计费。
  */
 import { randomUUID } from 'node:crypto'
 import { spritesSandbox } from '@tanstack/ai-sandbox-sprites'
@@ -54,8 +58,15 @@ export function sprites(apiKey: string): SandboxProvider {
     destroy: (input) => official.destroy(input),
     // 令牌只许动 tslab- 开头的机器，和账号里别的项目隔开。
     create: async (input) =>
-      adapt(await official.create({ ...input, id: `tslab-${input.id ?? randomUUID()}` })),
+      adapt(await official.create({ ...input, id: `tslab-${input.id ?? 'lab'}-${randomUUID().slice(0, 6)}` })),
     resume: async (input) => {
+      const response = await fetch(`${API}/${encodeURIComponent(input.id)}`, {
+        headers: { authorization: `Bearer ${apiKey}` },
+        signal: input.signal ?? AbortSignal.timeout(30_000),
+      })
+      await response.body?.cancel()
+      if (response.status === 404) return null
+      if (!response.ok) throw new Error(`Sprites 查不到机器的情况（${response.status}）`)
       const handle = await official.resume(input)
       return handle && adapt(handle)
     },

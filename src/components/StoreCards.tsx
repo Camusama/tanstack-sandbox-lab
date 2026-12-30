@@ -5,6 +5,7 @@ import { storeQuery } from '../lib/queries'
 import { STORE_FILE_LIMIT } from '../lib/types'
 import type { StoreFile, StoreFileName } from '../lib/types'
 import { saveStoreFile } from '../server/functions'
+import { StoreInfo } from './StoreInfo'
 import { Button, ErrorNote } from './ui'
 
 const LOOKS: Record<StoreFileName, { title: string; hint: string; background: string }> = {
@@ -30,11 +31,13 @@ export function StoreCards() {
 
   return (
     <section aria-label="固定存储" className="space-y-2 border-t border-line p-3">
-      <h2 className="font-medium">固定存储</h2>
-      <p className="text-xs text-muted">所有对话共用，机器只能读。没开机也能改。</p>
+      <h2 className="flex items-center gap-1 font-medium">
+        固定存储 <StoreInfo />
+      </h2>
+      <p className="text-xs text-muted">这两份所有对话共用，机器只能读。没开机也能改。</p>
       <ErrorNote error={store.error} />
       <div className="grid grid-cols-2 gap-2">
-        {store.data?.map((file) => {
+        {store.data?.files.map((file) => {
           const { title, background } = LOOKS[file.name]
           return (
             <button
