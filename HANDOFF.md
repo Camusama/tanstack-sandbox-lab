@@ -24,6 +24,13 @@ Sprites、E2B、Cloudflare 三家之间切换。功能组织参考
 ## 现在到哪一步
 
 - [x] 选型、协议、存储层代码
-- [ ] 机器层、agent、页面
+- [x] 机器层、agent、接口代码（还没真跑过）
+- [ ] 页面
 - [ ] 三家逐一真实验证
 - [ ] README
+
+## 本机 docker
+
+Cloudflare 本地调试要 docker。用的是 colima 的 default 实例，每条命令都要显式写
+`DOCKER_HOST=unix://$HOME/.colima/default/docker.sock`。本机默认的 docker context 是主人自己的
+homelab，不许碰。

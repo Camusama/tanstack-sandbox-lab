@@ -1,0 +1,145 @@
+/** 页面能调的服务端动作（TanStack Start server function）。 */
+import { createServerFn } from '@tanstack/react-start'
+import { z } from 'zod'
+import { APPROVAL_MODES, PROVIDER_IDS } from '../lib/types'
+import { runCommand } from '../machines/commands.server'
+import { workspaceFiles } from '../machines/machines.server'
+import { providerInfo } from '../machines/providers.server'
+import { lab, requireIdle, requireThread } from './lab.server'
+
+const threadId = z.object({ threadId: z.string() })
+const filePath = threadId.extend({ path: z.string().max(1000) })
+
+async function filesOf(id: string) {
+  const { provider } = requireThread(id)
+  return workspaceFiles(await lab().machines.open(id, provider), provider)
+}
+
+// ---- 对话 ----
+
+export const listThreads = createServerFn().handler(() => lab().threads.list())
+
+export const listProviders = createServerFn().handler(() => PROVIDER_IDS.map(providerInfo))
+
+export const createThread = createServerFn({ method: 'POST' })
+  .validator(z.object({ provider: z.enum(PROVIDER_IDS).optional() }))
+  .handler(({ data }) => {
+    const ready = PROVIDER_IDS.find((id) => !providerInfo(id).missing)
+    return lab().threads.create(data.provider ?? ready ?? 'sprites')
+  })
+
+export const renameThread = createServerFn({ method: 'POST' })
+  .validator(threadId.extend({ title: z.string().trim().min(1).max(80) }))
+  .handler(({ data }) => lab().threads.update(data.threadId, { title: data.title }))
+
+export const setApproval = createServerFn({ method: 'POST' })
+  .validator(threadId.extend({ approval: z.enum(APPROVAL_MODES) }))
+  .handler(async ({ data }) => {
+    await requireIdle(data.threadId)
+    return lab().threads.update(data.threadId, { approval: data.approval })
+  })
+
+/** 连同它在各家的机器一起删。机器没删掉就不删对话，免得留下没人管还在计费的机器。 */
+export const deleteThread = createServerFn({ method: 'POST' })
+  .validator(threadId)
+  .handler(async ({ data }) => {
+    requireThread(data.threadId)
+    if (await lab().persistence.stores.runs.findActiveRun!(data.threadId))
+      throw new Error('这条对话正在回复，先停下再删')
+    await lab().machines.destroyAll(data.threadId)
+    lab().threads.remove(data.threadId)
+  })
+
+// ---- 机器 ----
+
+export const switchProvider = createServerFn({ method: 'POST' })
+  .validator(threadId.extend({ provider: z.enum(PROVIDER_IDS) }))
+  .handler(async ({ data }) => {
+    const { missing, label } = providerInfo(data.provider)
+    if (missing) throw new Error(`${label} 用不了：${missing}`)
+    await requireIdle(data.threadId)
+    return lab().threads.update(data.threadId, { provider: data.provider })
+  })
+
+export const getMachine = createServerFn()
+  .validator(threadId)
+  .handler(({ data }) => {
+    const { provider } = requireThread(data.threadId)
+    const { machines } = lab()
+    return {
+      ...machines.status(data.threadId, provider),
+      checkpoints: machines.checkpoints(data.threadId, provider),
+    }
+  })
+
+export const startMachine = createServerFn({ method: 'POST' })
+  .validator(threadId)
+  .handler(async ({ data }) => {
+    const { provider } = requireThread(data.threadId)
+    await lab().machines.open(data.threadId, provider)
+  })
+
+export const destroyMachine = createServerFn({ method: 'POST' })
+  .validator(threadId)
+  .handler(async ({ data }) => {
+    const { provider } = requireThread(data.threadId)
+    await requireIdle(data.threadId)
+    await lab().machines.destroy(data.threadId, provider)
+  })
+
+export const execCommand = createServerFn({ method: 'POST' })
+  .validator(threadId.extend({ command: z.string().trim().min(1).max(20_000) }))
+  .handler(async ({ data }) => {
+    const { provider } = requireThread(data.threadId)
+    return runCommand(await lab().machines.open(data.threadId, provider), data.command)
+  })
+
+export const openPreview = createServerFn({ method: 'POST' })
+  .validator(threadId.extend({ port: z.number().int().min(1024).max(65535) }))
+  .handler(async ({ data }) => {
+    const { provider } = requireThread(data.threadId)
+    const { machines } = lab()
+    return machines.preview(await machines.open(data.threadId, provider), provider, data.port)
+  })
+
+export const createCheckpoint = createServerFn({ method: 'POST' })
+  .validator(threadId.extend({ label: z.string().trim().min(1).max(60) }))
+  .handler(async ({ data }) => {
+    const { provider } = requireThread(data.threadId)
+    await requireIdle(data.threadId)
+    await lab().machines.checkpoint(data.threadId, provider, data.label)
+  })
+
+export const restoreCheckpoint = createServerFn({ method: 'POST' })
+  .validator(threadId.extend({ checkpointId: z.string() }))
+  .handler(async ({ data }) => {
+    const { provider } = requireThread(data.threadId)
+    await requireIdle(data.threadId)
+    await lab().machines.restore(data.threadId, provider, data.checkpointId)
+  })
+
+// ---- 文件 ----
+
+export const listFiles = createServerFn()
+  .validator(filePath)
+  .handler(async ({ data }) => (await filesOf(data.threadId)).list(data.path))
+
+export const readFile = createServerFn()
+  .validator(filePath)
+  .handler(async ({ data }) => (await filesOf(data.threadId)).read(data.path))
+
+export const writeFile = createServerFn({ method: 'POST' })
+  .validator(filePath.extend({ content: z.string().max(512 * 1024) }))
+  .handler(async ({ data }) => (await filesOf(data.threadId)).write(data.path, data.content))
+
+export const makeDirectory = createServerFn({ method: 'POST' })
+  .validator(filePath)
+  .handler(async ({ data }) => (await filesOf(data.threadId)).mkdir(data.path))
+
+export const renameFile = createServerFn({ method: 'POST' })
+  .validator(filePath.extend({ to: z.string().max(1000) }))
+  .handler(async ({ data }) => (await filesOf(data.threadId)).rename(data.path, data.to))
+
+export const removeFile = createServerFn({ method: 'POST' })
+  .validator(filePath)
+  .handler(async ({ data }) => (await filesOf(data.threadId)).remove(data.path))
