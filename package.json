@@ -5,12 +5,12 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
-    "start": "node --env-file=.env .output/server/index.mjs",
+    "start": "HOST=127.0.0.1 PORT=3300 node --env-file=.env .output/server/index.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p worker",
     "test": "vitest run",
     "live": "node --env-file=.env --import tsx scripts/live-check.ts",
     "worker:deploy": "wrangler deploy --config worker/wrangler.jsonc",
-    "worker:dev": "wrangler dev --config worker/wrangler.jsonc"
+    "worker:dev": "DOCKER_HOST=${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock} wrangler dev --config worker/wrangler.jsonc"
   },
   "engines": {
     "node": ">=22.13"
