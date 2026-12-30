@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["src/**/*.ts", "../src/lib/cloudflare-protocol.ts"],
+  "exclude": [],
+  "compilerOptions": { "lib": ["ES2023"], "types": ["@cloudflare/workers-types", "node"] }
+}

@@ -1,0 +1,86 @@
+import { randomUUID } from 'node:crypto'
+import type { DatabaseSync } from 'node:sqlite'
+import type { ApprovalMode, Checkpoint, ProviderId, Thread } from '../lib/types'
+
+export const UNTITLED = '新对话'
+
+const toThread = (row: Record<string, unknown>): Thread => ({
+  id: String(row.id),
+  title: String(row.title),
+  provider: row.provider as ProviderId,
+  approval: row.approval as ApprovalMode,
+  createdAt: Number(row.created_at),
+  updatedAt: Number(row.updated_at),
+})
+
+export function threadStore(db: DatabaseSync) {
+  const get = (id: string): Thread | null => {
+    const row = db.prepare('SELECT * FROM threads WHERE id = ?').get(id)
+    return row ? toThread(row) : null
+  }
+  return {
+    get,
+    list: (): Array<Thread> =>
+      db.prepare('SELECT * FROM threads ORDER BY updated_at DESC').all().map(toThread),
+    create(provider: ProviderId): Thread {
+      const id = randomUUID()
+      const now = Date.now()
+      db.prepare(
+        `INSERT INTO threads (id, title, provider, approval, created_at, updated_at) VALUES (?, ?, ?, 'ask', ?, ?)`,
+      ).run(id, UNTITLED, provider, now, now)
+      return get(id)!
+    },
+    update(id: string, patch: Partial<Pick<Thread, 'title' | 'provider' | 'approval'>>) {
+      for (const column of ['title', 'provider', 'approval'] as const) {
+        const value = patch[column]
+        if (value !== undefined)
+          db.prepare(`UPDATE threads SET ${column} = ? WHERE id = ?`).run(value, id)
+      }
+      return get(id)
+    },
+    /** 有新消息：排到最前，还没起名的用第一句话当标题 */
+    touch(id: string, firstLine: string) {
+      db.prepare(
+        `UPDATE threads SET updated_at = ?, title = CASE WHEN title = ? AND ? <> '' THEN ? ELSE title END WHERE id = ?`,
+      ).run(Date.now(), UNTITLED, firstLine, firstLine, id)
+    },
+    remove(id: string) {
+      for (const table of ['messages', 'runs', 'interrupts', 'checkpoints', 'sandbox_instances'])
+        db.prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(id)
+      db.prepare('DELETE FROM threads WHERE id = ?').run(id)
+    },
+  }
+}
+
+export interface StoredCheckpoint extends Checkpoint {
+  snapshotId: string
+}
+
+export function checkpointStore(db: DatabaseSync) {
+  const toCheckpoint = (row: Record<string, unknown>): StoredCheckpoint => ({
+    id: String(row.id),
+    label: String(row.label),
+    createdAt: Number(row.created_at),
+    snapshotId: String(row.snapshot_id),
+  })
+  return {
+    list: (threadId: string, provider: ProviderId) =>
+      db
+        .prepare(
+          'SELECT * FROM checkpoints WHERE thread_id = ? AND provider = ? ORDER BY created_at DESC',
+        )
+        .all(threadId, provider)
+        .map(toCheckpoint),
+    add(threadId: string, provider: ProviderId, snapshotId: string, label: string) {
+      db.prepare(
+        'INSERT INTO checkpoints (id, thread_id, provider, snapshot_id, label, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(randomUUID(), threadId, provider, snapshotId, label, Date.now())
+    },
+    clear(threadId: string, provider: ProviderId) {
+      db.prepare('DELETE FROM checkpoints WHERE thread_id = ? AND provider = ?').run(
+        threadId,
+        provider,
+      )
+    },
+  }
+}
