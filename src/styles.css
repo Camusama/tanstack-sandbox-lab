@@ -1,0 +1,120 @@
+@import 'tailwindcss';
+
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(#eef0f3, #111417);
+  --panel: light-dark(#ffffff, #191d21);
+  --raised: light-dark(#f5f6f8, #22272c);
+  --line: light-dark(#d9dde3, #30363d);
+  --ink: light-dark(#171b20, #e8ebee);
+  --muted: light-dark(#5b6570, #9aa4af);
+  --accent: light-dark(#1f5fd0, #7fb0ff);
+  --on-accent: light-dark(#ffffff, #0d1a2e);
+  --danger: light-dark(#b3261e, #ff8f87);
+  --warn: light-dark(#8a5300, #f0b65c);
+  --warn-bg: light-dark(#fff5e2, #2d2415);
+  --ok: light-dark(#1c7a45, #6fce98);
+  --sprites: light-dark(#7a4fd6, #b59bff);
+  --e2b: light-dark(#1c7a45, #6fce98);
+  --cloudflare: light-dark(#cc5a00, #ff9d4d);
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-danger: var(--danger);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-ok: var(--ok);
+  --font-sans: system-ui, 'PingFang SC', 'Noto Sans SC', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, 'PingFang SC', monospace;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-size: 14px;
+    line-height: 1.55;
+    overflow: hidden;
+  }
+  button:not(:disabled),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+}
+
+/* 模型回答里的 Markdown */
+.prose > * + * {
+  margin-top: 0.65em;
+}
+.prose h1,
+.prose h2,
+.prose h3 {
+  font-weight: 650;
+  font-size: 1.08em;
+}
+.prose ul {
+  list-style: disc;
+  padding-left: 1.4em;
+}
+.prose ol {
+  list-style: decimal;
+  padding-left: 1.6em;
+}
+.prose a {
+  color: var(--accent);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.prose code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--raised);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+  overflow-wrap: anywhere;
+}
+.prose pre {
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 12px;
+  overflow-x: auto;
+}
+.prose pre code {
+  background: none;
+  padding: 0;
+  overflow-wrap: normal;
+}
+.prose table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.prose th,
+.prose td {
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+  text-align: left;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+  }
+}

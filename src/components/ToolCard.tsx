@@ -1,0 +1,180 @@
+import type { ChatInterrupt } from '@tanstack/ai-client'
+import type { UIMessage } from '@tanstack/ai-react'
+import { Button } from './ui'
+
+type Part = UIMessage['parts'][number]
+type ToolCall = Extract<Part, { type: 'tool-call' }>
+
+const NAMES: Record<string, string> = {
+  list_files: '看目录',
+  read_file: '读文件',
+  write_file: '写文件',
+  edit_file: '改文件',
+  run_command: '跑命令',
+  start_service: '起服务',
+  open_preview: '开预览',
+}
+
+/** 参数可能还在流式传，也可能是断在半截的 JSON */
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
+}
+
+const field = (value: unknown, key: string): string => {
+  const found =
+    typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined
+  return found === undefined || found === null ? '' : String(found)
+}
+
+/** 收起来时那一行显示什么 */
+const headline = (input: unknown) =>
+  field(input, 'command') ||
+  field(input, 'path') ||
+  (field(input, 'port') && `端口 ${field(input, 'port')}`)
+
+/** 要人批准的内容，必须完整给人看到 */
+function Detail({ input }: { input: unknown }) {
+  const blocks = [
+    ['命令', field(input, 'command')],
+    ['端口', field(input, 'port')],
+    ['文件', field(input, 'path')],
+    ['原文', field(input, 'oldText')],
+    ['换成', field(input, 'newText')],
+    ['内容', field(input, 'content')],
+  ].filter(([, text]) => text)
+  return blocks.map(([label, text]) => (
+    <div key={label}>
+      <p className="text-xs text-muted">{label}</p>
+      <Pre>{text}</Pre>
+    </div>
+  ))
+}
+
+const Pre = ({ children }: { children: React.ReactNode }) => (
+  <pre className="max-h-72 overflow-auto font-mono text-xs break-words whitespace-pre-wrap">
+    {children}
+  </pre>
+)
+
+function Output({ value }: { value: unknown }) {
+  const url = field(value, 'url')
+  if (/^https?:\/\//.test(url))
+    return (
+      <a href={url} target="_blank" rel="noreferrer" className="break-all text-accent underline">
+        {url}
+      </a>
+    )
+  const exitCode = field(value, 'exitCode')
+  if (exitCode) {
+    const text = [field(value, 'stdout'), field(value, 'stderr')].filter(Boolean).join('\n')
+    return (
+      <>
+        <Pre>{text || '（没有输出）'}</Pre>
+        <p className={`text-xs ${exitCode === '0' ? 'text-muted' : 'text-danger'}`}>
+          退出码 {exitCode}
+          {field(value, 'timedOut') === 'true' && '，超时被停掉'}
+        </p>
+      </>
+    )
+  }
+  if (Array.isArray(value)) return <Pre>{value.length ? value.join('\n') : '（空目录）'}</Pre>
+  return <Pre>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</Pre>
+}
+
+export function ToolCard({
+  call,
+  result,
+  interrupt,
+  busy,
+}: {
+  call: ToolCall
+  result: Part | undefined
+  interrupt: ChatInterrupt | undefined
+  busy: boolean
+}) {
+  const input = call.input ?? parse(call.arguments)
+  const outcome = result?.type === 'tool-result' ? result : undefined
+  const pending = interrupt?.kind === 'server-tool-approval' ? interrupt : undefined
+  const denied = call.approval?.approved === false || outcome?.outcome === 'denied'
+  const failed = !denied && (call.state === 'error' || outcome?.state === 'error')
+  const output =
+    outcome && typeof outcome.content === 'string' ? parse(outcome.content) : call.output
+  const exitCode = field(output, 'exitCode')
+  const done = outcome !== undefined || call.output !== undefined
+
+  const status = pending
+    ? '等你批准'
+    : denied
+      ? '你拒绝了'
+      : failed
+        ? '失败'
+        : exitCode && exitCode !== '0'
+          ? `退出码 ${exitCode}`
+          : done
+            ? '完成'
+            : busy
+              ? '进行中'
+              : '没做完'
+  const tone = pending
+    ? 'text-warn'
+    : failed || (exitCode && exitCode !== '0')
+      ? 'text-danger'
+      : 'text-muted'
+
+  return (
+    <details
+      open={pending ? true : undefined}
+      className={`min-w-0 rounded-md border text-[13px] ${pending ? 'border-warn/50 bg-warn-bg' : 'border-line'}`}
+    >
+      <summary className="flex cursor-pointer items-center gap-2 px-3 py-1.5">
+        <span className="shrink-0">{NAMES[call.name] ?? call.name}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">
+          {headline(input)}
+        </span>
+        <span className={`shrink-0 text-xs ${tone}`}>{status}</span>
+      </summary>
+      <div className="space-y-2 border-t border-line px-3 py-2">
+        <Detail input={input} />
+        {pending && (
+          <div className="flex items-center gap-2 pt-1">
+            {pending.status === 'staged' ? (
+              <span className="text-muted">已选好，还有别的操作等你批准</span>
+            ) : (
+              <>
+                <Button
+                  look="primary"
+                  disabled={busy || !pending.canResolve}
+                  onClick={() => pending.resolveInterrupt(true)}
+                >
+                  批准
+                </Button>
+                <Button
+                  disabled={busy || !pending.canResolve}
+                  onClick={() => pending.resolveInterrupt(false)}
+                >
+                  拒绝
+                </Button>
+              </>
+            )}
+            {pending.errors.map((error) => (
+              <span key={error.message} className="text-danger">
+                {error.message}
+              </span>
+            ))}
+          </div>
+        )}
+        {failed && <Pre>{outcome?.error ?? (field(output, 'error') || String(output ?? ''))}</Pre>}
+        {done && !failed && !denied && (
+          <div>
+            <p className="text-xs text-muted">结果</p>
+            <Output value={output} />
+          </div>
+        )}
+      </div>
+    </details>
+  )
+}

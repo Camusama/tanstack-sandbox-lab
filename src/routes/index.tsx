@@ -1,0 +1,105 @@
+import { useState } from 'react'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { z } from 'zod'
+import { Chat } from '../components/Chat'
+import { Rail } from '../components/Rail'
+import { SidePanel } from '../components/SidePanel'
+import { Button, ErrorNote } from '../components/ui'
+import { providersQuery, threadsQuery } from '../lib/queries'
+import { createThread } from '../server/functions'
+
+export const Route = createFileRoute('/')({
+  validateSearch: z.object({ thread: z.string().optional() }),
+  component: Workbench,
+})
+
+const VIEWS = [
+  { id: 'rail', label: '对话列表' },
+  { id: 'chat', label: '聊天' },
+  { id: 'panel', label: '机器' },
+] as const
+
+function Workbench() {
+  const { thread: selected } = Route.useSearch()
+  const navigate = useNavigate({ from: '/' })
+  const client = useQueryClient()
+  const threads = useQuery(threadsQuery)
+  const providers = useQuery(providersQuery)
+  // 只在窄屏起作用：三栏放不下时一次看一栏
+  const [view, setView] = useState<(typeof VIEWS)[number]['id']>('chat')
+
+  const select = (id: string | undefined) => {
+    setView('chat')
+    void navigate({ search: { thread: id } })
+  }
+  const create = useMutation({
+    mutationFn: () => createThread({ data: {} }),
+    onSuccess: async (thread) => {
+      await client.invalidateQueries({ queryKey: threadsQuery.queryKey })
+      select(thread.id)
+    },
+  })
+
+  const thread = threads.data?.find((item) => item.id === selected) ?? threads.data?.[0]
+  const on = (id: string) => (view === id ? 'flex' : 'hidden lg:flex')
+
+  return (
+    <div className="flex h-dvh flex-col">
+      <nav className="flex border-b border-line bg-panel lg:hidden" aria-label="切换栏目">
+        {VIEWS.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={view === id}
+            onClick={() => setView(id)}
+            className={`h-11 flex-1 border-b-2 text-[13px] ${view === id ? 'border-accent font-medium' : 'border-transparent text-muted'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div className="grid min-h-0 flex-1 lg:grid-cols-[240px_minmax(0,1fr)_minmax(380px,34vw)]">
+        <div className={`${on('rail')} min-h-0 min-w-0 flex-col lg:border-r lg:border-line`}>
+          <Rail
+            threads={threads.data ?? []}
+            current={thread?.id}
+            onSelect={select}
+            onCreate={() => create.mutate()}
+            creating={create.isPending}
+          />
+        </div>
+        <main className={`${on('chat')} min-h-0 min-w-0 flex-col bg-panel`}>
+          {thread ? (
+            <Chat key={thread.id} thread={thread} />
+          ) : (
+            <div className="m-auto flex max-w-sm flex-col items-start gap-3 p-6">
+              <ErrorNote error={threads.error ?? create.error} />
+              {threads.isSuccess && (
+                <>
+                  <h1 className="text-lg font-semibold">还没有对话</h1>
+                  <p className="text-muted">
+                    每条对话配一台云端沙箱机器，第一次用到文件或命令时才会开机。
+                  </p>
+                  <Button look="primary" onClick={() => create.mutate()} disabled={create.isPending}>
+                    新建对话
+                  </Button>
+                </>
+              )}
+            </div>
+          )}
+        </main>
+        <aside className={`${on('panel')} min-h-0 min-w-0 flex-col lg:border-l lg:border-line`}>
+          {thread && providers.data && (
+            <SidePanel
+              key={`${thread.id}:${thread.provider}`}
+              thread={thread}
+              providers={providers.data}
+            />
+          )}
+          <ErrorNote error={providers.error} />
+        </aside>
+      </div>
+    </div>
+  )
+}

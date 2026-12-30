@@ -1,0 +1,240 @@
+import { useEffect, useRef, useState } from 'react'
+import { fetchServerSentEvents, useChat } from '@tanstack/ai-react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ArrowUp, Square } from 'lucide-react'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { machineKey, threadsQuery } from '../lib/queries'
+import type { Thread } from '../lib/types'
+import { setApproval } from '../server/functions'
+import { ToolCard } from './ToolCard'
+import { Button, ErrorNote } from './ui'
+
+const connection = fetchServerSentEvents('/api/chat', { cancelUrl: '/api/chat/cancel' })
+
+const EXAMPLES = [
+  '看看这台机器是什么系统，装了哪些语言',
+  '写一个倒计时网页，跑起来给我网址',
+  '用 Python 算前 20 个质数，把脚本存下来',
+]
+
+export function Chat({ thread }: { thread: Thread }) {
+  const client = useQueryClient()
+  const chat = useChat({ threadId: thread.id, connection, persistence: true })
+  const { messages, interrupts, isLoading, isHydrating, resuming } = chat
+  const busy = isLoading || resuming
+  const waiting = interrupts.length > 0
+
+  // 一轮结束后，标题、机器状态和文件都可能变了
+  const wasBusy = useRef(false)
+  useEffect(() => {
+    if (wasBusy.current && !busy) {
+      void client.invalidateQueries({ queryKey: threadsQuery.queryKey })
+      void client.invalidateQueries({ queryKey: machineKey(thread.id, thread.provider) })
+    }
+    wasBusy.current = busy
+  }, [busy, client, thread.id, thread.provider])
+
+  // 停在底部时跟着新内容滚，人往上翻了就不抢
+  const scroller = useRef<HTMLDivElement>(null)
+  const pinned = useRef(true)
+  useEffect(() => {
+    const box = scroller.current
+    if (box && pinned.current) box.scrollTop = box.scrollHeight
+  }, [messages, interrupts, busy])
+
+  const send = (text: string) => {
+    pinned.current = true
+    void chat.sendMessage(text)
+  }
+
+  return (
+    <>
+      <div
+        ref={scroller}
+        onScroll={({ currentTarget: box }) => {
+          pinned.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80
+        }}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
+        <div className="mx-auto flex max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6" aria-live="polite">
+          {isHydrating && <p className="text-muted">正在读取对话…</p>}
+          {!isHydrating && messages.length === 0 && (
+            <div className="space-y-4 pt-[12vh]">
+              <h1 className="text-xl font-semibold">让它在机器上做点什么</h1>
+              <div className="flex flex-col items-start gap-2">
+                {EXAMPLES.map((text) => (
+                  <button
+                    key={text}
+                    type="button"
+                    onClick={() => send(text)}
+                    className="rounded-md border border-line px-3 py-2 text-left hover:bg-raised"
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {messages.map((message) =>
+            message.role === 'user' ? (
+              <div
+                key={message.id}
+                className="ml-auto max-w-[85%] rounded-lg bg-raised px-4 py-2.5 break-words whitespace-pre-wrap"
+              >
+                {message.parts.map((part) => (part.type === 'text' ? part.content : '')).join('')}
+              </div>
+            ) : (
+              <div key={message.id} className="flex min-w-0 flex-col gap-2.5">
+                {message.parts.map((part, index) => {
+                  if (part.type === 'text')
+                    return part.content.trim() ? (
+                      <div key={index} className="prose min-w-0 break-words">
+                        <Markdown
+                          remarkPlugins={[remarkGfm]}
+                          components={{
+                            a: ({ node: _, ...props }) => (
+                              <a {...props} target="_blank" rel="noreferrer" />
+                            ),
+                          }}
+                        >
+                          {part.content}
+                        </Markdown>
+                      </div>
+                    ) : null
+                  if (part.type === 'thinking')
+                    return part.content.trim() ? (
+                      <details key={index} className="text-[13px] text-muted">
+                        <summary className="cursor-pointer">思考过程</summary>
+                        <p className="mt-1 whitespace-pre-wrap">{part.content}</p>
+                      </details>
+                    ) : null
+                  if (part.type === 'tool-call')
+                    return (
+                      <ToolCard
+                        key={part.id}
+                        call={part}
+                        result={message.parts.find(
+                          (other) => other.type === 'tool-result' && other.toolCallId === part.id,
+                        )}
+                        interrupt={interrupts.find(
+                          (item) =>
+                            item.kind === 'server-tool-approval' && item.toolCallId === part.id,
+                        )}
+                        busy={busy}
+                      />
+                    )
+                  return null
+                })}
+              </div>
+            ),
+          )}
+
+          {busy && !waiting && <p className="animate-pulse text-muted">正在处理…</p>}
+          <ErrorNote error={chat.error}>
+            <button
+              type="button"
+              className="mt-1 block underline"
+              onClick={() => void chat.reload()}
+              disabled={busy}
+            >
+              重试这一轮
+            </button>
+          </ErrorNote>
+        </div>
+      </div>
+
+      <Composer
+        thread={thread}
+        busy={busy}
+        waiting={waiting}
+        ready={!isHydrating}
+        onSend={send}
+        onStop={chat.stop}
+      />
+    </>
+  )
+}
+
+function Composer({
+  thread,
+  busy,
+  waiting,
+  ready,
+  onSend,
+  onStop,
+}: {
+  thread: Thread
+  busy: boolean
+  waiting: boolean
+  ready: boolean
+  onSend: (text: string) => void
+  onStop: () => void
+}) {
+  const client = useQueryClient()
+  const [text, setText] = useState('')
+  const blocked = !ready || busy || waiting
+  const approval = useMutation({
+    mutationFn: () =>
+      setApproval({
+        data: { threadId: thread.id, approval: thread.approval === 'ask' ? 'auto' : 'ask' },
+      }),
+    onSuccess: () => client.invalidateQueries({ queryKey: threadsQuery.queryKey }),
+  })
+  const submit = () => {
+    if (blocked || !text.trim()) return
+    onSend(text.trim())
+    setText('')
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-2 px-4 pb-4 sm:px-6">
+      <ErrorNote error={approval.error} />
+      <form
+        className="rounded-lg border border-line bg-panel p-2 focus-within:border-accent"
+        onSubmit={(event) => {
+          event.preventDefault()
+          submit()
+        }}
+      >
+        <textarea
+          aria-label="消息"
+          rows={2}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            // 输入法选词时的回车不算发送
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              submit()
+            }
+          }}
+          placeholder={waiting ? '先处理上面等你批准的操作' : '说要做什么，回车发送'}
+          className="field-sizing-content max-h-48 w-full resize-none bg-transparent px-2 py-1 outline-none"
+        />
+        <div className="flex items-center justify-between gap-2">
+          <label className="flex items-center gap-2 px-2 text-[13px] text-muted">
+            <input
+              type="checkbox"
+              checked={thread.approval === 'ask'}
+              disabled={busy || waiting || approval.isPending}
+              onChange={() => approval.mutate()}
+              className="accent-(--accent)"
+            />
+            改文件、跑命令前先问我
+          </label>
+          {busy ? (
+            <Button onClick={onStop}>
+              <Square size={12} aria-hidden /> 停下
+            </Button>
+          ) : (
+            <Button look="primary" type="submit" disabled={blocked || !text.trim()}>
+              <ArrowUp size={14} aria-hidden /> 发送
+            </Button>
+          )}
+        </div>
+      </form>
+    </div>
+  )
+}

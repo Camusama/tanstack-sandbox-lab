@@ -1,0 +1,143 @@
+import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { threadsQuery } from '../lib/queries'
+import type { Thread } from '../lib/types'
+import { deleteThread, renameThread } from '../server/functions'
+import { Button, ErrorNote, IconButton, ProviderDot } from './ui'
+
+export function Rail({
+  threads,
+  current,
+  creating,
+  onSelect,
+  onCreate,
+}: {
+  threads: Array<Thread>
+  current: string | undefined
+  creating: boolean
+  onSelect: (id: string | undefined) => void
+  onCreate: () => void
+}) {
+  return (
+    <>
+      <div className="flex items-center justify-between py-3 pr-3 pl-4">
+        <span className="font-semibold">沙箱工作台</span>
+        <Button onClick={onCreate} disabled={creating}>
+          <Plus size={14} aria-hidden /> 新对话
+        </Button>
+      </div>
+      <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
+        {threads.map((thread) => (
+          <ThreadRow
+            key={thread.id}
+            thread={thread}
+            active={thread.id === current}
+            onSelect={onSelect}
+          />
+        ))}
+      </ul>
+    </>
+  )
+}
+
+function ThreadRow({
+  thread,
+  active,
+  onSelect,
+}: {
+  thread: Thread
+  active: boolean
+  onSelect: (id: string | undefined) => void
+}) {
+  const client = useQueryClient()
+  const [mode, setMode] = useState<'view' | 'rename' | 'delete'>('view')
+  const refresh = () => client.invalidateQueries({ queryKey: threadsQuery.queryKey })
+
+  const rename = useMutation({
+    mutationFn: (title: string) => renameThread({ data: { threadId: thread.id, title } }),
+    onSuccess: async () => {
+      await refresh()
+      setMode('view')
+    },
+  })
+  const remove = useMutation({
+    mutationFn: () => deleteThread({ data: { threadId: thread.id } }),
+    onSuccess: async () => {
+      await refresh()
+      if (active) onSelect(undefined)
+    },
+  })
+
+  if (mode === 'rename')
+    return (
+      <li>
+        <form
+          className="flex items-center gap-1 rounded-md bg-panel p-1"
+          onSubmit={(event) => {
+            event.preventDefault()
+            const title = String(new FormData(event.currentTarget).get('title')).trim()
+            if (title) rename.mutate(title)
+          }}
+        >
+          <input
+            name="title"
+            aria-label="对话名字"
+            defaultValue={thread.title}
+            maxLength={80}
+            autoFocus
+            onKeyDown={(event) => event.key === 'Escape' && setMode('view')}
+            className="h-8 min-w-0 flex-1 rounded border border-line bg-panel px-2"
+          />
+          <IconButton label="保存名字" type="submit" disabled={rename.isPending}>
+            <Check size={15} />
+          </IconButton>
+        </form>
+        <ErrorNote error={rename.error} />
+      </li>
+    )
+
+  if (mode === 'delete')
+    return (
+      <li className="space-y-2 rounded-md bg-panel p-3">
+        <p className="text-[13px]">
+          删掉「{thread.title}」，连同它的机器和里面的文件？删了找不回来。
+        </p>
+        <ErrorNote error={remove.error} />
+        <div className="flex gap-2">
+          <Button look="danger" onClick={() => remove.mutate()} disabled={remove.isPending}>
+            {remove.isPending ? '正在删…' : '删除'}
+          </Button>
+          <Button onClick={() => setMode('view')} disabled={remove.isPending}>
+            <X size={14} aria-hidden /> 不删
+          </Button>
+        </div>
+      </li>
+    )
+
+  return (
+    <li
+      className={`group flex items-center rounded-md ${active ? 'bg-panel' : 'hover:bg-panel/60'}`}
+    >
+      <button
+        type="button"
+        aria-current={active}
+        onClick={() => onSelect(thread.id)}
+        className="flex h-9 min-w-0 flex-1 items-center gap-2 pl-2 text-left"
+      >
+        <ProviderDot provider={thread.provider} />
+        <span className={`truncate ${active ? 'font-medium' : ''}`}>{thread.title}</span>
+      </button>
+      <span
+        className={`${active ? 'flex' : 'hidden'} group-focus-within:flex group-hover:flex`}
+      >
+        <IconButton label={`改名：${thread.title}`} onClick={() => setMode('rename')}>
+          <Pencil size={13} />
+        </IconButton>
+        <IconButton label={`删除：${thread.title}`} onClick={() => setMode('delete')}>
+          <Trash2 size={13} />
+        </IconButton>
+      </span>
+    </li>
+  )
+}

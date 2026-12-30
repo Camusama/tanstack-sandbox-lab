@@ -1,0 +1,89 @@
+import { useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { machineKey, threadsQuery } from '../lib/queries'
+import type { ProviderId, ProviderInfo, Thread } from '../lib/types'
+import { switchProvider } from '../server/functions'
+import { FilesTab } from './FilesTab'
+import { MachineTab } from './MachineTab'
+import { TerminalTab } from './TerminalTab'
+import { ErrorNote, ProviderDot } from './ui'
+
+const TABS = [
+  { id: 'machine', label: '机器' },
+  { id: 'files', label: '文件' },
+  { id: 'terminal', label: '终端' },
+] as const
+
+export function SidePanel({
+  thread,
+  providers,
+}: {
+  thread: Thread
+  providers: Array<ProviderInfo>
+}) {
+  const client = useQueryClient()
+  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('machine')
+  const provider = providers.find((item) => item.id === thread.provider)!
+  const change = useMutation({
+    mutationFn: (id: ProviderId) =>
+      switchProvider({ data: { threadId: thread.id, provider: id } }),
+    onSuccess: async (_, id) => {
+      client.removeQueries({ queryKey: machineKey(thread.id, id) })
+      await client.invalidateQueries({ queryKey: threadsQuery.queryKey })
+    },
+  })
+
+  return (
+    <>
+      <div className="space-y-2 p-3">
+        <div role="radiogroup" aria-label="用哪家的机器" className="grid grid-cols-3 gap-1.5">
+          {providers.map((item) => {
+            const active = item.id === thread.provider
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                disabled={Boolean(item.missing) || change.isPending}
+                title={item.missing || item.hint}
+                onClick={() => !active && change.mutate(item.id)}
+                className={`flex h-9 items-center justify-center gap-2 rounded-md border text-[13px] disabled:opacity-45 ${active ? 'bg-panel font-medium' : 'border-line hover:bg-panel'}`}
+                style={active ? { borderColor: `var(--${item.id})` } : undefined}
+              >
+                <ProviderDot provider={item.id} />
+                {item.label}
+              </button>
+            )
+          })}
+        </div>
+        <p className="text-xs text-muted">{provider.missing || `${provider.hint}。`}</p>
+        <ErrorNote error={change.error} />
+      </div>
+      <div role="tablist" className="flex gap-4 border-b border-line px-4">
+        {TABS.map(({ id, label }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`-mb-px h-9 border-b-2 text-[13px] ${tab === id ? 'border-accent font-medium' : 'border-transparent text-muted hover:text-ink'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {/* 三个标签都留着不卸载，切走再回来时没保存的内容和终端记录还在 */}
+      <div role="tabpanel" className={tab === 'machine' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'}>
+        <MachineTab thread={thread} provider={provider} />
+      </div>
+      <div role="tabpanel" className={tab === 'files' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+        <FilesTab thread={thread} />
+      </div>
+      <div role="tabpanel" className={tab === 'terminal' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+        <TerminalTab thread={thread} />
+      </div>
+    </>
+  )
+}
