@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bell, Check, Columns2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Bell, Check, Columns2, Monitor, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { threadsQuery } from '../lib/queries'
 import type { Thread } from '../lib/types'
 import { deleteThread, renameThread } from '../server/functions'
@@ -22,18 +22,27 @@ export function Rail({
   current: Array<string>
   creating: boolean
   onSelect: (id: string | undefined) => void
-  onCreate: () => void
+  /** computer：用「我的电脑」，不单独配一台机器 */
+  onCreate: (computer?: boolean) => void
   onCompare: () => void
 }) {
   return (
     <>
       <div className="flex items-center justify-between py-3 pr-3 pl-4">
         <span className="font-semibold">沙箱工作台</span>
-        <Button onClick={onCreate} disabled={creating}>
+        <Button onClick={() => onCreate()} disabled={creating}>
           <Plus size={14} aria-hidden /> 新对话
         </Button>
       </div>
-      <div className="px-3 pb-3">
+      <div className="space-y-2 px-3 pb-3">
+        <Button
+          onClick={() => onCreate(true)}
+          disabled={creating}
+          className="w-full justify-center"
+          title="建一条用「我的电脑」的对话：和别的这类对话共用一台机器和一个家目录，登录过的、装过的都在"
+        >
+          <Monitor size={14} aria-hidden /> 在我的电脑上开对话
+        </Button>
         <Button
           onClick={onCompare}
           disabled={creating}
@@ -120,7 +129,9 @@ function ThreadRow({
     return (
       <li className="space-y-2 rounded-md bg-panel p-3">
         <p className="text-[13px]">
-          删掉「{thread.title}」，连同它的机器，还有 R2 里的工作文件？删了找不回来。
+          {thread.computer
+            ? `删掉「${thread.title}」？只删聊天记录，我的电脑和里面的文件都不动。`
+            : `删掉「${thread.title}」，连同它的机器，还有 R2 里的工作文件？删了找不回来。`}
         </p>
         <ErrorNote error={remove.error} />
         <div className="flex gap-2">
@@ -146,6 +157,7 @@ function ThreadRow({
       >
         <ProviderDot provider={thread.provider} />
         <span className={`truncate ${active ? 'font-medium' : ''}`}>{thread.title}</span>
+        {thread.computer && <Monitor size={13} aria-label="用我的电脑" className="shrink-0 text-muted" />}
         {unseen > 0 && <Bell size={13} aria-label={`${unseen} 条定时检查的提醒`} className="shrink-0 text-warn" />}
       </button>
       <span

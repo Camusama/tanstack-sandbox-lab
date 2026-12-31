@@ -62,8 +62,10 @@ function fake(name: ProviderId): SandboxProvider {
 /** 挂载换成假的，只记给谁挂过 */
 const mounts = {
   attach: async ({ id }: SandboxHandle, threadId: string) => void attached.push(`${id} ${threadId}`),
-  everMounted: async () => mounted,
   settle: async () => 0,
+  detach: async ({ id }: SandboxHandle, threadId: string) => {
+    if (mounted) attached.push(`${id} ${threadId}`)
+  },
 }
 const service = (db = openDatabase(':memory:'), open = fake) =>
   machineService(db, workStore(db, bucket), mounts, open, { awake: async (id) => awake.has(id) && alive.has(id) })
@@ -131,8 +133,8 @@ test('机器睡着或还没开，文件工具直接对 R2，不开也不叫醒�
   const db = openDatabase(':memory:')
   const machines = service(db)
   const work = workStore(db, bucket)
-  const thread = { id: 't1', title: '', provider: 'e2b', approval: 'auto', pairId: null, createdAt: 0, updatedAt: 0 } as const
-  const tools = machineTools(thread, machines, work, watchService(db), new AbortController().signal)
+  const thread = { id: 't1', title: '', provider: 'e2b', approval: 'auto', pairId: null, computer: false, createdAt: 0, updatedAt: 0 } as const
+  const tools = machineTools(thread, { machines, key: 't1' }, work, watchService(db), new AbortController().signal)
   const use = (name: string, input: object) => {
     const tool = tools.find((item) => item.name === name) as unknown as { execute: (input: object) => Promise<unknown> }
     return tool.execute(input)

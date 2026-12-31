@@ -6,6 +6,8 @@ import { r2Bucket, r2Config } from '../store/r2.server'
 import { threadStore } from '../store/threads.server'
 import { workStore } from '../store/work-store.server'
 import { machineService } from '../machines/machines.server'
+import { computerService, COMPUTER } from '../machines/computer.server'
+import { r2Disks } from '../disks/r2-disk.server'
 import { machineMounts } from '../machines/mounts.server'
 import { startTicking, watchService } from '../watches/watches.server'
 import type { Thread } from '../lib/types'
@@ -19,10 +21,13 @@ function build() {
   const mounts = machineMounts(config, store)
   const watches = watchService(db)
   startTicking(watches)
+  const computer = computerService(db, work, r2Disks(db, config, bucket), machineMounts(config, store, { workspace: false }))
+  setInterval(() => void computer.tend().catch((error) => console.error('没照看好「我的电脑」', error)), 60_000).unref()
   return {
     persistence: sqlitePersistence(db),
     threads: threadStore(db),
     machines: machineService(db, work, mounts),
+    computer,
     mounts,
     work,
     store,
@@ -41,10 +46,22 @@ export function requireThread(id: string): Thread {
   return thread
 }
 
+/** 这条对话用哪台机器：平时自己一台，「我的电脑」是几条对话共用的那台 */
+export function machineOf({ id, computer }: Pick<Thread, 'id' | 'computer'>) {
+  return computer ? { machines: lab().computer.machines, key: COMPUTER } : { machines: lab().machines, key: id }
+}
+
 /** 换机器、删机器、恢复存档之前：正在回复或等批准时不许动 */
 export async function requireIdle(threadId: string) {
   const { runs, interrupts } = lab().persistence.stores
   if (await runs.findActiveRun!(threadId)) throw new Error('这条对话正在回复，等它结束再操作')
   if ((await interrupts.listPending(threadId)).length)
     throw new Error('这条对话停着等你批准，先处理那一条再操作')
+}
+
+/** 动机器之前。「我的电脑」是共用的，别的对话正在用也不许动 */
+export async function requireMachineIdle(thread: Thread) {
+  if (!thread.computer) return requireIdle(thread.id)
+  for (const { id, title } of lab().threads.list().filter(({ computer }) => computer))
+    if (await lab().persistence.stores.runs.findActiveRun!(id)) throw new Error(`「${title}」正在用这台电脑，等它结束再操作`)
 }

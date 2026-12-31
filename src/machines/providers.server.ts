@@ -16,7 +16,8 @@ interface ProviderEntry extends Omit<ProviderInfo, 'id' | 'missing'> {
   needs: Array<string>
   /** /workspace 在这家机器上的真实位置，命令输出里会看到它 */
   root: string
-  open: () => SandboxProvider
+  /** workdir：工作区放在机器的哪里，默认是 root */
+  open: (workdir?: string) => SandboxProvider
   /** 机器现在醒着没有。只查状态，不会把它叫醒；没有这台也算没醒 */
   awake: (sandboxId: string) => Promise<boolean>
   /** 有网页预览开着，晚点再睡。没有就是这家不用管 */
@@ -32,7 +33,7 @@ const PROVIDERS: Record<ProviderId, ProviderEntry> = {
     needs: ['SPRITES_API_KEY'],
     previewPort: 8080,
     root: SPRITES_ROOT,
-    open: () => sprites(env('SPRITES_API_KEY')),
+    open: (workdir) => sprites(env('SPRITES_API_KEY'), workdir),
     awake: (id) => spriteAwake(env('SPRITES_API_KEY'), id),
     restore: async (handle, snapshotId) => {
       await restoreSprite(env('SPRITES_API_KEY'), snapshotId)
@@ -45,8 +46,8 @@ const PROVIDERS: Record<ProviderId, ProviderEntry> = {
     needs: ['E2B_API_KEY'],
     previewPort: null,
     root: '/home/user/workspace',
-    open: () =>
-      e2bSandbox({ apiKey: env('E2B_API_KEY'), timeoutMs: E2B_IDLE, onTimeout: 'pause' }),
+    open: (workdir) =>
+      e2bSandbox({ apiKey: env('E2B_API_KEY'), timeoutMs: E2B_IDLE, onTimeout: 'pause', ...(workdir ? { workdir } : {}) }),
     awake: async (id) => {
       try {
         return (await E2B.getInfo(id, { apiKey: env('E2B_API_KEY') })).state === 'running'

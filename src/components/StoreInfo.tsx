@@ -1,10 +1,8 @@
-import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Info } from 'lucide-react'
 import { storeQuery } from '../lib/queries'
 import { STORE_MOUNT, STORE_PREFIX, WORKSPACE } from '../lib/types'
 import type { StoreState } from '../lib/types'
-import { Button } from './ui'
+import { Code, InfoButton, Source } from './InfoButton'
 
 /**
  * 弹窗里的代码：从下面两个文件里摘出来，去掉了出错处理，参数填成实际的值。改了那边要一起改这里。
@@ -54,89 +52,49 @@ session_token = \${store.sessionToken}
   }
 }
 
-const Code = ({ children }: { children: string }) => (
-  <pre
-    tabIndex={0}
-    className="overflow-x-auto rounded-md border border-line bg-raised p-3 font-mono text-xs leading-relaxed"
-  >
-    {children.split('\n').map((line, index) => (
-      <span key={index} className={line.startsWith('//') ? 'text-muted' : undefined}>
-        {line}
-        {'\n'}
-      </span>
-    ))}
-  </pre>
-)
-
-const Source = ({ children }: { children: string }) => (
-  <code className="font-mono text-xs font-normal text-muted">{children}</code>
-)
-
 /** 信息图标：固定存储在哪，代码怎么读写它、怎么把它挂到机器上 */
 export function StoreInfo() {
-  const id = useId()
   const store = useQuery(storeQuery).data
   const code = store && snippets(store)
   return (
-    <>
-      <button
-        type="button"
-        popoverTarget={id}
-        aria-label="固定存储是什么"
-        title="固定存储是什么"
-        className="inline-flex size-6 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink"
-      >
-        <Info size={15} aria-hidden />
-      </button>
-      <div
-        id={id}
-        popover="auto"
-        className="m-auto max-h-[calc(100dvh-24px)] w-[min(800px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-line bg-panel p-5 text-[13px] text-ink shadow-lg backdrop:bg-black/40"
-      >
-        <div className="space-y-4">
-          <h2 className="text-lg font-semibold">固定存储</h2>
-          <section className="space-y-1">
-            <h3 className="font-medium">在哪</h3>
-            <p>
-              在 Cloudflare R2 的私有桶里，不在 Sprites、E2B，也不在这台电脑上。{' '}
-              {store && (
-                <a
-                  href={`https://dash.cloudflare.com/?to=/:account/r2/default/buckets/${store.bucket}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-accent underline"
-                >
-                  打开这个桶
-                </a>
-              )}
-            </p>
-          </section>
-          {code && (
-            <>
-              <section className="space-y-2">
-                <h3 className="font-medium">
-                  后端用 S3 API 增删改查 <Source>src/store/r2.server.ts</Source>
-                </h3>
-                <Code>{code.api}</Code>
-              </section>
-              <section className="space-y-2">
-                <h3 className="font-medium">
-                  用 rclone 挂到 E2B、Sprites <Source>src/machines/mounts.server.ts</Source>
-                </h3>
-                <p>1. 签两把 24 小时的短期钥匙，各管一个目录</p>
-                <Code>{code.key}</Code>
-                <p>2. 用沙箱 SDK 把 rclone 配置写进机器</p>
-                <Code>{code.conf}</Code>
-                <p>3. 用沙箱 SDK 在机器里执行挂载</p>
-                <Code>{code.mount}</Code>
-              </section>
-            </>
+    <InfoButton label="固定存储是什么" title="固定存储">
+      <section className="space-y-1">
+        <h3 className="font-medium">在哪</h3>
+        <p>
+          在 Cloudflare R2 的私有桶里，不在 Sprites、E2B，也不在这台电脑上。{' '}
+          {store && (
+            <a
+              href={`https://dash.cloudflare.com/?to=/:account/r2/default/buckets/${store.bucket}`}
+              target="_blank"
+              rel="noreferrer"
+              className="text-accent underline"
+            >
+              打开这个桶
+            </a>
           )}
-          <Button popoverTarget={id} popoverTargetAction="hide">
-            知道了
-          </Button>
-        </div>
-      </div>
-    </>
+        </p>
+      </section>
+      {code && (
+        <>
+          <section className="space-y-2">
+            <h3 className="font-medium">
+              后端用 S3 API 增删改查 <Source>src/store/r2.server.ts</Source>
+            </h3>
+            <Code>{code.api}</Code>
+          </section>
+          <section className="space-y-2">
+            <h3 className="font-medium">
+              用 rclone 挂到 E2B、Sprites <Source>src/machines/mounts.server.ts</Source>
+            </h3>
+            <p>1. 签两把 24 小时的短期钥匙，各管一个目录</p>
+            <Code>{code.key}</Code>
+            <p>2. 用沙箱 SDK 把 rclone 配置写进机器</p>
+            <Code>{code.conf}</Code>
+            <p>3. 用沙箱 SDK 在机器里执行挂载</p>
+            <Code>{code.mount}</Code>
+          </section>
+        </>
+      )}
+    </InfoButton>
   )
 }

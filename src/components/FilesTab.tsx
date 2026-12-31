@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, File, FilePlus, Folder, FolderPlus, Pencil, RefreshCw, Trash2 } from 'lucide-react'
-import { filesQuery } from '../lib/queries'
+import { awakeQuery, filesQuery, machineKey } from '../lib/queries'
 import type { FileEntry, Thread } from '../lib/types'
-import { makeDirectory, readFile, removeFile, renameFile, writeFile } from '../server/functions'
+import { makeDirectory, readFile, removeFile, renameFile, startMachine, writeFile } from '../server/functions'
 import { Button, ErrorNote, IconButton, Unsaved } from './ui'
 
 const join = (dir: string, name: string) => (dir === '.' ? name : `${dir}/${name}`)
@@ -42,7 +42,15 @@ function Browser({
   onOpen: (path: string) => void
 }) {
   const client = useQueryClient()
-  const files = useQuery(filesQuery(thread.id, dir))
+  const { computer } = thread
+  // 「我的电脑」的文件要经过机器才读得到。睡着时不去列，免得一打开页面就把它叫醒
+  const awake = useQuery({ ...awakeQuery(thread.id, thread.provider), enabled: computer })
+  const asleep = computer && awake.data !== true
+  const files = useQuery({ ...filesQuery(thread.id, dir), enabled: !asleep })
+  const wake = useMutation({
+    mutationFn: () => startMachine({ data: { threadId: thread.id } }),
+    onSettled: () => client.invalidateQueries({ queryKey: machineKey(thread.id, thread.provider) }),
+  })
   const [action, setAction] = useState<Action>(null)
 
   const act = useMutation({
@@ -117,7 +125,7 @@ function Browser({
           </IconButton>
         )}
         <span className="min-w-0 flex-1 truncate px-2 font-mono text-xs">
-          /workspace{dir === '.' ? '' : `/${dir}`}
+          {computer ? '~' : '/workspace'}{dir === '.' ? '' : `/${dir}`}
         </span>
         <IconButton label="新建文件" onClick={() => begin({ kind: 'file' })}>
           <FilePlus size={15} />
@@ -130,7 +138,19 @@ function Browser({
         </IconButton>
       </div>
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
-        <p className="px-2 pb-1 text-xs text-muted">直接读写 R2，没有机器也能看、能改。</p>
+        <p className="px-2 pb-1 text-xs text-muted">
+          {computer
+            ? '电脑的家目录。开着机才能看；最外层的隐藏文件多半是登录凭证，不列出来。'
+            : '直接读写 R2，没有机器也能看、能改。'}
+        </p>
+        {asleep && (
+          <div className="space-y-2 p-2">
+            <Button onClick={() => wake.mutate()} disabled={wake.isPending || awake.isLoading}>
+              {wake.isPending ? '正在开机…' : '开机看文件'}
+            </Button>
+            <ErrorNote error={wake.error} />
+          </div>
+        )}
         <ErrorNote error={files.error ?? act.error} />
         {action?.kind === 'file' && nameForm('新文件的名字')}
         {action?.kind === 'folder' && nameForm('新文件夹的名字')}

@@ -13,6 +13,8 @@ export interface Thread {
   approval: ApprovalMode
   /** 「两家对比」一起建的两条对话，这个值相同。平时是 null */
   pairId: string | null
+  /** 用「我的电脑」：和别的这类对话共用一台机器和一个家目录。平时是 false，每条对话一台 */
+  computer: boolean
   createdAt: number
   updatedAt: number
 }
@@ -57,6 +59,11 @@ export interface Checkpoint {
 
 export const WORKSPACE = '/workspace'
 
+/** 「我的电脑」的家目录挂在哪。两家都用同一个位置，记着绝对路径的软件换了机器才不会坏 */
+export const HOME_DIR = '/home/me'
+/** 电脑睡了这么久没人用，就存好、把机器扔掉，下次用再开一台 */
+export const COMPUTER_IDLE_HOURS = 4
+
 export interface SkillInfo {
   name: string
   description: string
@@ -70,6 +77,10 @@ export interface SkillInfo {
   /** 用哪家机器时为什么不能用；空 = 能用 */
   blocked: Record<ProviderId, string>
 }
+
+/** 对比用的 skill 会把机器弄断、退回存档，只能在自己有一台机器的对话里跑 */
+export const ownMachineOnly = ({ scripts }: Pick<SkillInfo, 'scripts'>) => scripts.includes('scripts/drill.mjs')
+export const OWN_MACHINE = '它会把机器弄断，不能在共用的「我的电脑」上跑，换一条普通对话再用'
 
 /** 脚本跑着时报的进度：要么是几条并行的活，要么是一行字 */
 export interface SkillProgress {
@@ -163,7 +174,10 @@ export type WorkEvent = { at: number } & (
 )
 
 export interface WorkState {
+  /** 「我的电脑」的是上次存进 R2 的家目录，不列文件名 */
   save: WorkSave | null
+  /** 「我的电脑」那块盘的编号 */
+  disk?: string
   /** 新的在前 */
   events: Array<WorkEvent>
 }

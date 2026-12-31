@@ -2,34 +2,58 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
-import { APPROVAL_MODES, COMPARE, PROVIDER_IDS, STORE_FILES, WATCH_MINUTES } from '../lib/types'
+import { APPROVAL_MODES, COMPARE, PROVIDER_IDS, STORE_FILES, WATCH_MINUTES, WORKSPACE } from '../lib/types'
 import type { StoreState, WorkState } from '../lib/types'
 import { listSkills, readSkillFile, SKILLS_FOLDER } from '../agent/skills.server'
 import { runCommand } from '../machines/commands.server'
-import { describeRecovery, MachineLost } from '../machines/machines.server'
+import { COMPUTER } from '../machines/computer.server'
+import { describeRecovery, MachineLost, workspaceFiles } from '../machines/machines.server'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { providerInfo } from '../machines/providers.server'
-import { lab, requireIdle, requireThread } from './lab.server'
+import { lab, machineOf, requireIdle, requireMachineIdle, requireThread } from './lab.server'
 
 const threadId = z.object({ threadId: z.string() })
 const filePath = threadId.extend({ path: z.string().max(1000) })
 
 /** 在页面上直接动机器。中途断了就换一台，重新挂上固定存储 */
 async function change<T>(id: string, task: (handle: SandboxHandle) => Promise<T>): Promise<T> {
-  const { provider } = requireThread(id)
-  const { machines } = lab()
-  const handle = await machines.open(id, provider)
+  const thread = requireThread(id)
+  const { provider } = thread
+  const { machines, key } = machineOf(thread)
+  const handle = await machines.open(key, provider)
   try {
-    return await machines.working(id, provider, handle, () => task(handle))
+    return await machines.working(key, provider, handle, () => task(handle))
   } catch (error) {
     if (!(error instanceof MachineLost)) throw error
-    const { recovery } = await machines.prepare(id, provider)
-    throw new Error(`${recovery ? describeRecovery(recovery) : '机器断了，已经换了一台。'}刚才这一步没做完，请再做一次`)
+    const { recovery } = await machines.prepare(key, provider)
+    throw new Error(`${recovery ? describeRecovery(recovery, thread.computer) : '机器断了，已经换了一台。'}刚才这一步没做完，请再做一次`)
   }
 }
 
-/** 页面上看文件、改文件直接对 R2，不用开机器 */
-const filesOf = (id: string) => lab().work.files(requireThread(id).id)
+/** 存档是给单独一台机器用的 */
+function requireOwnMachine(id: string) {
+  const thread = requireThread(id)
+  if (thread.computer) throw new Error('「我的电脑」没有存档：换机器时家目录会原样接回来')
+  return thread
+}
+
+/** 页面上看文件、改文件直接对 R2，不用开机器。「我的电脑」的家目录不能这样读，要经过机器 */
+const filesOf = (id: string) => (requireThread(id).computer ? computerFiles(id) : lab().work.files(id))
+
+const computerFiles = (id: string) => {
+  const on = <T>(task: (files: ReturnType<typeof workspaceFiles>) => Promise<T>) =>
+    change(id, (handle) => task(workspaceFiles(handle)))
+  return {
+    // 家目录最外层的隐藏文件多半是配置和登录凭证，不在页面上摆出来
+    list: (path: string) => on(async (files) => (await files.list(path)).filter(({ path: at, name }) => !name.startsWith('.') || at !== `${WORKSPACE}/${name}`)),
+    read: (path: string) => on((files) => files.read(path)),
+    write: (path: string, content: string) => on((files) => files.write(path, content)),
+    edit: (path: string, edit: (text: string) => string) => on((files) => files.edit(path, edit)),
+    mkdir: (path: string) => on((files) => files.mkdir(path)),
+    rename: (from: string, to: string) => on((files) => files.rename(from, to)),
+    remove: (path: string) => on((files) => files.remove(path)),
+  }
+}
 
 // ---- 对话 ----
 
@@ -46,10 +70,16 @@ export const getSkillFile = createServerFn()
   .handler(({ data }) => readSkillFile(data.skill, data.path))
 
 export const createThread = createServerFn({ method: 'POST' })
-  .validator(z.object({ provider: z.enum(PROVIDER_IDS).optional() }))
+  .validator(z.object({ provider: z.enum(PROVIDER_IDS).optional(), computer: z.boolean().optional() }))
   .handler(({ data }) => {
-    const ready = PROVIDER_IDS.find((id) => !providerInfo(id).missing)
-    return lab().threads.create(data.provider ?? ready ?? 'e2b')
+    const { threads, computer } = lab()
+    const ready = PROVIDER_IDS.find((id) => !providerInfo(id).missing) ?? 'e2b'
+    if (!data.computer) return threads.create(data.provider ?? ready)
+    // 电脑只有一台，新对话跟着它现在在的那家
+    const now =
+      threads.list().find((thread) => thread.computer)?.provider ??
+      PROVIDER_IDS.find((id) => computer.machines.status(COMPUTER, id).sandboxId)
+    return threads.create(now ?? ready, undefined, null, true)
   })
 
 /** 「两家对比」：每家建一条对话。页面打开它们时各自发出第一句话，开始跑同一个 skill */
@@ -96,7 +126,7 @@ export const getStore = createServerFn().handler(async (): Promise<StoreState> =
 export const getWork = createServerFn()
   .validator(threadId)
   .handler(async ({ data }): Promise<WorkState> => {
-    requireThread(data.threadId)
+    if (requireThread(data.threadId).computer) return lab().computer.state()
     const { work } = lab()
     return {
       save: await work.latest(data.threadId),
@@ -115,8 +145,9 @@ export const saveStoreFile = createServerFn({ method: 'POST' })
 export const checkStore = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
-    const { provider } = requireThread(data.threadId)
-    return lab().mounts.prove(await lab().machines.open(data.threadId, provider))
+    const thread = requireThread(data.threadId)
+    const { machines, key } = machineOf(thread)
+    return lab().mounts.prove(await machines.open(key, thread.provider))
   })
 
 // ---- 定时检查，不碰机器 ----
@@ -160,18 +191,24 @@ export const switchProvider = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const { missing, label } = providerInfo(data.provider)
     if (missing) throw new Error(`${label} 用不了：${missing}`)
-    await requireIdle(data.threadId)
-    return lab().threads.update(data.threadId, { provider: data.provider })
+    const thread = requireThread(data.threadId)
+    await requireMachineIdle(thread)
+    if (!thread.computer) return lab().threads.update(thread.id, { provider: data.provider })
+    // 家目录同一时间只能挂在一台上：先从现在这家存好、卸下来，共用它的对话一起换过去
+    const { threads, computer } = lab()
+    if (thread.provider !== data.provider) await computer.machines.retire(COMPUTER, thread.provider)
+    for (const { id } of threads.list().filter((item) => item.computer)) threads.update(id, { provider: data.provider })
+    return threads.get(thread.id)
   })
 
 export const getMachine = createServerFn()
   .validator(threadId)
   .handler(({ data }) => {
-    const { provider } = requireThread(data.threadId)
-    const { machines } = lab()
+    const thread = requireThread(data.threadId)
+    const { machines, key } = machineOf(thread)
     return {
-      ...machines.status(data.threadId, provider),
-      checkpoints: machines.checkpoints(data.threadId, provider),
+      ...machines.status(key, thread.provider),
+      checkpoints: machines.checkpoints(key, thread.provider),
     }
   })
 
@@ -179,31 +216,35 @@ export const getMachine = createServerFn()
 export const isAwake = createServerFn()
   .validator(threadId)
   .handler(({ data }) => {
-    const { provider } = requireThread(data.threadId)
-    return lab().machines.awake(data.threadId, provider)
+    const thread = requireThread(data.threadId)
+    const { machines, key } = machineOf(thread)
+    return machines.awake(key, thread.provider)
   })
 
 export const startMachine = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
-    const { provider } = requireThread(data.threadId)
-    await lab().machines.open(data.threadId, provider)
+    const thread = requireThread(data.threadId)
+    const { machines, key } = machineOf(thread)
+    await machines.open(key, thread.provider)
   })
 
 export const destroyMachine = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
-    const { provider } = requireThread(data.threadId)
-    await requireIdle(data.threadId)
-    await lab().machines.retire(data.threadId, provider)
+    const thread = requireThread(data.threadId)
+    await requireMachineIdle(thread)
+    const { machines, key } = machineOf(thread)
+    await machines.retire(key, thread.provider)
   })
 
 /** 模拟机器突然断掉。正在回复时也能用，要看的就是干到一半断了会怎样 */
 export const interruptMachine = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
-    const { provider } = requireThread(data.threadId)
-    await lab().machines.interrupt(data.threadId, provider)
+    const thread = requireThread(data.threadId)
+    const { machines, key } = machineOf(thread)
+    await machines.interrupt(key, thread.provider)
   })
 
 export const execCommand = createServerFn({ method: 'POST' })
@@ -215,15 +256,15 @@ export const execCommand = createServerFn({ method: 'POST' })
 export const openPreview = createServerFn({ method: 'POST' })
   .validator(threadId.extend({ port: z.number().int().min(1024).max(65535) }))
   .handler(async ({ data }) => {
-    const { provider } = requireThread(data.threadId)
-    const { machines } = lab()
-    return machines.preview(await machines.open(data.threadId, provider), provider, data.port)
+    const thread = requireThread(data.threadId)
+    const { machines, key } = machineOf(thread)
+    return machines.preview(await machines.open(key, thread.provider), thread.provider, data.port)
   })
 
 export const createCheckpoint = createServerFn({ method: 'POST' })
   .validator(threadId.extend({ label: z.string().trim().min(1).max(60) }))
   .handler(async ({ data }) => {
-    const { provider } = requireThread(data.threadId)
+    const { provider } = requireOwnMachine(data.threadId)
     await requireIdle(data.threadId)
     await lab().machines.checkpoint(data.threadId, provider, data.label)
   })
@@ -231,7 +272,7 @@ export const createCheckpoint = createServerFn({ method: 'POST' })
 export const restoreCheckpoint = createServerFn({ method: 'POST' })
   .validator(threadId.extend({ checkpointId: z.string() }))
   .handler(async ({ data }) => {
-    const { provider } = requireThread(data.threadId)
+    const { provider } = requireOwnMachine(data.threadId)
     await requireIdle(data.threadId)
     await lab().machines.restore(data.threadId, provider, data.checkpointId)
   })

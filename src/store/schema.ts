@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS threads (
   provider text NOT NULL,
   approval text NOT NULL,
   pair_id text,
+  computer integer NOT NULL DEFAULT 0,
   created_at integer NOT NULL,
   updated_at integer NOT NULL
 );
@@ -84,6 +85,17 @@ CREATE TABLE IF NOT EXISTS watch_changes (
   seen integer NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS watch_changes_watch ON watch_changes (watch_id, id);
+CREATE TABLE IF NOT EXISTS disks (
+  id text PRIMARY KEY NOT NULL,
+  name text NOT NULL,
+  token text NOT NULL,
+  mounted_on text,
+  mountpoint text,
+  synced_at integer,
+  files integer NOT NULL DEFAULT 0,
+  bytes integer NOT NULL DEFAULT 0,
+  created_at integer NOT NULL
+);
 CREATE TABLE IF NOT EXISTS checkpoints (
   id text PRIMARY KEY NOT NULL,
   thread_id text NOT NULL,

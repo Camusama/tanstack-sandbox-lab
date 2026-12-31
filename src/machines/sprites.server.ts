@@ -43,8 +43,8 @@ async function request(
 
 const at = (name: string) => `/${encodeURIComponent(name)}`
 
-function adapt(handle: SandboxHandle): SandboxHandle {
-  const real = (path: string) => path.replace(/^\/workspace(?=\/|$)/, SPRITES_ROOT)
+function adapt(handle: SandboxHandle, root: string): SandboxHandle {
+  const real = (path: string) => path.replace(/^\/workspace(?=\/|$)/, root)
   /** 内容走 base64，二进制和奇怪的文件名都不会在路上变样 */
   const output = async (command: string, signal?: AbortSignal): Promise<Buffer> => {
     const result = await handle.process.exec(command, { ...(signal ? { signal } : {}) })
@@ -75,7 +75,7 @@ function adapt(handle: SandboxHandle): SandboxHandle {
   const write = handle.fs.write.bind(handle.fs)
   handle.fs.write = async (path, data, options) => {
     const target = real(path)
-    if (!target.startsWith(`${SPRITES_ROOT}/`)) return write(path, data, options)
+    if (!target.startsWith(`${root}/`)) return write(path, data, options)
     const draft = `/tmp/lab-${randomUUID()}`
     await write(draft, data, options)
     await output(
@@ -86,21 +86,30 @@ function adapt(handle: SandboxHandle): SandboxHandle {
   return handle
 }
 
-export function sprites(apiKey: string): SandboxProvider {
+export function sprites(apiKey: string, root = SPRITES_ROOT): SandboxProvider {
   // urlAuth: 'sprite' 表示机器的网址要带令牌才打得开，预览由本机转发带上。
-  const official = spritesSandbox({ apiKey, workdir: SPRITES_ROOT, urlAuth: 'sprite' })
+  const official = spritesSandbox({ apiKey, workdir: root, urlAuth: 'sprite' })
   return {
     name: official.name,
     capabilities: () => official.capabilities(),
     destroy: (input) => official.destroy(input),
     // 令牌只许动 tslab- 开头的机器，和账号里别的项目隔开。
-    create: async (input) =>
-      adapt(await official.create({ ...input, id: `tslab-${input.id ?? 'lab'}-${randomUUID().slice(0, 6)}` })),
+    create: async (input) => {
+      const named = { ...input, id: `tslab-${input.id ?? 'lab'}-${randomUUID().slice(0, 6)}` }
+      if (root === SPRITES_ROOT) return adapt(await official.create(named), root)
+      // 官方包用普通用户建工作目录，/home 底下建不了，所以先照平常的建，再用 root 补上这个目录
+      const first = await spritesSandbox({ apiKey, workdir: SPRITES_ROOT, urlAuth: 'sprite' }).create(named)
+      const made = await first.process.exec(`sudo -n install -d -o "$(id -u)" -g "$(id -g)" ${quote(root)}`, { cwd: '/' })
+      const handle = made.exitCode === 0 ? await official.resume({ id: first.id }) : null
+      if (handle) return adapt(handle, root)
+      await first.destroy()
+      throw new Error(`Sprites 建不了 ${root}：${made.stderr.trim()}`)
+    },
     resume: async (input) => {
       const options = input.signal ? { signal: input.signal } : { seconds: 30 }
       if ((await request(apiKey, 'GET', at(input.id), options)).status === 404) return null
       const handle = await official.resume(input)
-      return handle && adapt(handle)
+      return handle && adapt(handle, root)
     },
   }
 }

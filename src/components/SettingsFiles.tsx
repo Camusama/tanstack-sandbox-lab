@@ -13,7 +13,8 @@ export function SettingsFiles({
   onPick: (threadId: string) => void
   onDirty: (dirty: boolean) => void
 }) {
-  const threads = useQuery(threadsQuery)
+  // 「我的电脑」的文件在家目录里，不在这儿。里面有登录凭证，也不该摆到这里
+  const threads = useQuery({ ...threadsQuery, select: (all) => all.filter(({ computer }) => !computer) })
   const store = useQuery(storeQuery)
   const thread = threads.data?.find(({ id }) => id === picked) ?? threads.data?.[0]
 

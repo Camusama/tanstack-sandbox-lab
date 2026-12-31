@@ -9,8 +9,8 @@ import { checkStore, interruptMachine } from '../server/functions'
 import { StoreInfo } from './StoreInfo'
 import { Button, ErrorNote } from './ui'
 
-const clock = (at: number) => new Date(at).toLocaleTimeString('zh-CN', { hour12: false })
-const size = (bytes: number) =>
+export const clock = (at: number) => new Date(at).toLocaleTimeString('zh-CN', { hour12: false })
+export const size = (bytes: number) =>
   bytes < 1024
     ? `${bytes} 字节`
     : bytes < 1024 * 1024
@@ -20,8 +20,28 @@ const short = (id: string) => (id.length > 12 ? `…${id.slice(-6)}` : id)
 
 const TONES = { warn: 'bg-warn', ok: 'bg-ok', danger: 'bg-danger', plain: 'bg-muted' }
 
-function describe(event: WorkEvent): { tone: keyof typeof TONES; text: string } {
+/** 「我的电脑」的记录，说的是家目录那块盘 */
+function describeHome(event: Exclude<WorkEvent, { kind: 'edited' }>): { tone: keyof typeof TONES; text: string } {
+  const machine = short(event.sandboxId)
+  switch (event.kind) {
+    case 'started':
+      return { tone: 'plain', text: `开了机器 ${machine}，挂上新的家目录` }
+    case 'saved':
+      return { tone: 'plain', text: `家目录存进 R2，共 ${event.files} 个文件` }
+    case 'failed':
+      return { tone: 'danger', text: `家目录没存成：${event.message}` }
+    case 'lost':
+      return { tone: 'warn', text: `机器 ${machine} 断了` }
+    case 'restored':
+      return { tone: 'ok', text: `新机器 ${machine} 接回家目录，${event.files} 个文件，是 ${clock(event.savedAt)} 存的` }
+    case 'deleted':
+      return { tone: 'plain', text: `存好家目录，扔了机器 ${machine}` }
+  }
+}
+
+function describe(event: WorkEvent, computer: boolean): { tone: keyof typeof TONES; text: string } {
   if (event.kind === 'edited') return { tone: 'plain', text: event.by === 'agent' ? `agent 写了 ${event.path}，直接进 R2，没叫醒机器` : `在页面上改了 ${event.path}，直接写进 R2` }
+  if (computer) return describeHome(event)
   const machine = short(event.sandboxId)
   switch (event.kind) {
     case 'started':
@@ -55,17 +75,35 @@ export function WorkStatus({ thread }: { thread: Thread }) {
   const work = useQuery(workQuery(thread.id)).data
   const event = work?.events[0]
   if (!event) return null
-  const { tone, text } = describe(event)
+  const { tone, text } = describe(event, thread.computer)
   return (
     <p className="flex items-start gap-2 px-1 text-xs text-muted" role="status">
       <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${TONES[tone]}`} aria-hidden />
       <span className="min-w-0 break-words">
         <span className="tabular-nums">{clock(event.at)}</span>{' '}
-        {event.kind === 'lost'
+        {event.kind === 'lost' && !thread.computer
           ? `${text}。${work.save ? `${work.save.count} 个文件在 R2 里，换上新机器就接着用` : 'R2 里还没有文件'}`
           : text}
       </span>
     </p>
+  )
+}
+
+export function EventLog({ events, computer }: { events: Array<WorkEvent>; computer: boolean }) {
+  if (!events.length) return null
+  return (
+    <ol aria-label="保存和恢复的记录" className="max-h-64 space-y-1.5 overflow-y-auto text-xs">
+      {events.map((event) => {
+        const { tone, text } = describe(event, computer)
+        return (
+          <li key={`${event.at} ${event.kind}`} className="flex items-start gap-2">
+            <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${TONES[tone]}`} aria-hidden />
+            <span className="shrink-0 text-muted tabular-nums">{clock(event.at)}</span>
+            <span className="min-w-0 break-words">{text}</span>
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 
@@ -227,20 +265,7 @@ export function WorkSection({
         </ul>
       )}
 
-      {events.length > 0 && (
-        <ol aria-label="保存和恢复的记录" className="max-h-64 space-y-1.5 overflow-y-auto text-xs">
-          {events.map((event) => {
-            const { tone, text } = describe(event)
-            return (
-              <li key={`${event.at} ${event.kind}`} className="flex items-start gap-2">
-                <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${TONES[tone]}`} aria-hidden />
-                <span className="shrink-0 text-muted tabular-nums">{clock(event.at)}</span>
-                <span className="min-w-0 break-words">{text}</span>
-              </li>
-            )
-          })}
-        </ol>
-      )}
+      <EventLog events={events} computer={false} />
     </section>
   )
 }

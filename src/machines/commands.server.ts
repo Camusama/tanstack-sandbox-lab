@@ -1,5 +1,5 @@
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
-import { WORKSPACE } from '../lib/types'
+import { HOME_DIR, WORKSPACE } from '../lib/types'
 import type { CommandResult } from '../lib/types'
 
 const OUTPUT_LIMIT = 20_000
@@ -56,9 +56,11 @@ export async function runCommand(
   const timeoutS = Math.min(Math.max(1, Math.round(options.timeoutS ?? 120)), MAX_TIMEOUT_S)
   const started = Date.now()
   const { onLine } = options
+  // 「我的电脑」用登录 shell，装在家目录里的软件才找得到
+  const shell = handle.workspaceRoot === HOME_DIR ? `env HOME=${HOME_DIR} bash -lc` : 'bash -c'
   const run = onLine ? streamed(handle, onLine) : handle.process.exec
   const result = await run(
-    `timeout -k 5 ${timeoutS} bash -c ${quote(command)}`,
+    `timeout -k 5 ${timeoutS} ${shell} ${quote(command)}`,
     { cwd: WORKSPACE, ...(options.env ? { env: options.env } : {}), ...(options.signal ? { signal: options.signal } : {}) },
   )
   const stdout = clip(result.stdout)

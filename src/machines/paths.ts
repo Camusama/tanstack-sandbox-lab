@@ -1,4 +1,4 @@
-import { WORKSPACE } from '../lib/types'
+import { HOME_DIR, WORKSPACE } from '../lib/types'
 
 /**
  * 把模型或页面给的路径统一成 /workspace/…。
@@ -6,6 +6,7 @@ import { WORKSPACE } from '../lib/types'
  */
 export function workspacePath(input: string, root: string = WORKSPACE): string {
   let path = input.trim() || '.'
+  if (root === HOME_DIR) path = path.replace(/^~(?=\/|$)/, root)
   if (path === root || path.startsWith(`${root}/`)) path = WORKSPACE + path.slice(root.length)
   if (!path.startsWith('/')) path = `${WORKSPACE}/${path}`
   const parts: Array<string> = []

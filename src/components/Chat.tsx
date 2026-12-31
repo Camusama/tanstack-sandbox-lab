@@ -211,7 +211,7 @@ function Composer({
   const client = useQueryClient()
   const [text, setText] = useState('')
   const blocked = !ready || busy || waiting
-  const slash = useSlash(thread.provider, text, setText)
+  const slash = useSlash(thread, text, setText)
   const approval = useMutation({
     mutationFn: () =>
       setApproval({

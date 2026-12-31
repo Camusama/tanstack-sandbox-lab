@@ -8,11 +8,12 @@ import { defineSandbox, defineWorkspace } from '@tanstack/ai-sandbox'
 import type { SandboxEnsureContext, SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import { asText, inOrder } from '../lib/files'
 import { serial } from '../lib/serial'
-import { PROVIDER_IDS, WORK_LOOK_SECONDS } from '../lib/types'
+import { PROVIDER_IDS, WORK_LOOK_SECONDS, WORKSPACE } from '../lib/types'
 import type { Checkpoint, FileEntry, Machine, ProviderId, WorkSave } from '../lib/types'
 import { sqliteInstanceStore } from '../store/instances.server'
 import { checkpointStore } from '../store/threads.server'
 import type { WorkStore } from '../store/work-store.server'
+import { quote } from './commands.server'
 import type { MachineMounts } from './mounts.server'
 import { workspacePath } from './paths'
 import { localPreview } from './preview-proxy.server'
@@ -34,8 +35,16 @@ interface Recovery {
   save: WorkSave | null
 }
 
-export function describeRecovery({ lost, save }: Recovery): string {
+export function describeRecovery({ lost, save }: Recovery, computer = false): string {
   const time = save && new Date(save.at).toLocaleTimeString('zh-CN', { hour12: false })
+  if (computer)
+    return [
+      lost ? '原来的机器断了，已经换了一台新的。' : '换了一台新机器。',
+      save
+        ? `家目录接回来了，${save.count} 个文件，是 ${time} 存的${lost ? '，那以后的改动没有了' : ''}。`
+        : '家目录是新的，里面还没有东西。',
+      '装在家目录外面的软件和起过的服务都没有了；有 ~/startup.sh 的话正在后台重跑，日志在 ~/startup.log。',
+    ].join('')
   return [
     lost ? '原来的机器断了，已经换了一台新的。' : '这是一台新开的机器。',
     save
@@ -49,10 +58,15 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
 export function machineService(
   db: DatabaseSync,
-  work: WorkStore,
-  mounts: Pick<MachineMounts, 'attach' | 'everMounted' | 'settle'>,
+  work: Pick<WorkStore, 'note' | 'latest' | 'record' | 'keep' | 'bringBack' | 'dropCopy'>,
+  mounts: Pick<MachineMounts, 'attach' | 'settle' | 'detach'> & {
+    /** 命令还在跑的时候，每隔几秒叫一次 */
+    during?: (handle: SandboxHandle) => void
+  },
   openProvider: OpenProvider = (id) => providerEntry(id).open(),
   control: Pick<ReturnType<typeof providerEntry>, 'awake' | 'keepForPreview'> | null = null,
+  /** 工作区在机器里的真实位置 */
+  root: (id: ProviderId) => string = providerRoot,
 ) {
   const controls = (id: ProviderId) => control ?? providerEntry(id)
   /** 开过预览的机器。网址只在这次服务运行期间有效，所以记在内存里就够 */
@@ -105,7 +119,7 @@ export function machineService(
       const existing = known ? await sandbox.ensureExisting(context(threadId, signal)) : null
       if (existing) {
         try {
-          await mounts.attach(existing, threadId, providerRoot(provider))
+          await mounts.attach(existing, threadId, root(provider))
           return { handle: existing, recovery: null }
         } catch (error) {
           if (!(await isDead(provider, existing.id))) throw error
@@ -119,7 +133,7 @@ export function machineService(
         if (!checkpointsOutliveMachine(provider)) await forgetCheckpoints(threadId, provider)
       }
       const handle = await sandbox.ensure(context(threadId, signal))
-      await mounts.attach(handle, threadId, providerRoot(provider))
+      await mounts.attach(handle, threadId, root(provider))
       const save = await work.latest(threadId, true)
       const where = { provider, sandboxId: handle.id }
       if (save) work.note(threadId, { kind: 'restored', ...where, files: save.count, savedAt: save.at })
@@ -187,6 +201,7 @@ export function machineService(
           .resume({ id: handle.id })
           .catch(() => undefined)
         if (alive === null) throw new MachineLost()
+        mounts.during?.(handle)
         await work.record(threadId, where, true).catch(failed)
       }
     })()
@@ -246,18 +261,16 @@ export function machineService(
     destroy,
 
     /** 人主动删机器：先等最后写的文件传完 */
-    async retire(threadId: string, provider: ProviderId) {
-      const row = record(threadId, provider)
-      if (!row) return
-      const sandboxId = String(row.provider_sandbox_id)
-      const handle = await openProvider(provider).resume({ id: sandboxId })
-      if (handle && (await mounts.everMounted(handle))) {
-        await mounts.attach(handle, threadId, providerRoot(provider))
-        await flush(handle)
-      }
-      await destroy(threadId, provider)
-      work.note(threadId, { kind: 'deleted', provider, sandboxId })
-    },
+    retire: (threadId: string, provider: ProviderId) =>
+      inTurn(`${threadId} ${provider}`, async () => {
+        const row = record(threadId, provider)
+        if (!row) return
+        const sandboxId = String(row.provider_sandbox_id)
+        const handle = await openProvider(provider).resume({ id: sandboxId })
+        if (handle) await mounts.detach(handle, threadId, root(provider))
+        await destroy(threadId, provider)
+        work.note(threadId, { kind: 'deleted', provider, sandboxId })
+      }),
 
     /**
      * 模拟机器突然断掉：直接在那一家把它关了，不存、也不改登记，
@@ -328,14 +341,24 @@ export function machineService(
           updatedAt: Date.now(),
         })
       await work.bringBack(threadId, saved.id)
-      await mounts.attach(restored, threadId, providerRoot(provider), true)
+      await mounts.attach(restored, threadId, root(provider), true)
     },
   }
 }
 
 /** agent 的文件操作，经过机器，路径一律先收进 /workspace */
-export function workspaceFiles(handle: SandboxHandle, provider: ProviderId) {
-  const at = (path: string) => workspacePath(path, providerRoot(provider))
+export function workspaceFiles(handle: SandboxHandle) {
+  const at = (path: string) => workspacePath(path, handle.workspaceRoot)
+  const run = async (command: string) => {
+    const { exitCode, stderr, stdout } = await handle.process.exec(command, { cwd: '/' })
+    if (exitCode !== 0) throw new Error(stderr.trim() || stdout.trim() || `退出码 ${exitCode}`)
+  }
+  /** 命令里用真实位置 */
+  const real = (path: string) => {
+    const clean = at(path)
+    if (clean === WORKSPACE) throw new Error('不能动整个目录')
+    return quote(handle.workspaceRoot + clean.slice(WORKSPACE.length))
+  }
   return {
     async list(path: string): Promise<Array<FileEntry>> {
       const entries = await handle.fs.list(at(path))
@@ -349,5 +372,11 @@ export function workspaceFiles(handle: SandboxHandle, provider: ProviderId) {
       await handle.fs.mkdir(target.slice(0, target.lastIndexOf('/')))
       await handle.fs.write(target, content)
     },
+    async edit(path: string, change: (text: string) => string) {
+      await this.write(path, change(await this.read(path)))
+    },
+    mkdir: (path: string) => run(`mkdir -p -- ${real(path)}`),
+    rename: (from: string, to: string) => run(`[ ! -e ${real(to)} ] || { echo 已经有这个名字了 >&2; exit 1; }; mv -T -- ${real(from)} ${real(to)}`),
+    remove: (path: string) => run(`rm -rf -- ${real(path)}`),
   }
 }

@@ -46,7 +46,7 @@ export function TerminalTab({ thread }: { thread: Thread }) {
       >
         {log.length === 0 && !run.isPending && (
           <p className="font-sans text-[13px] text-muted">
-            在 /workspace 里跑命令。每条都是新的 shell，要换目录就写成 cd 目录 && 命令。
+            在 {thread.computer ? '家目录 ~' : '/workspace'} 里跑命令。每条都是新的 shell，要换目录就写成 cd 目录 && 命令。
           </p>
         )}
         {log.map(({ command, result }, index) => (

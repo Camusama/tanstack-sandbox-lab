@@ -59,7 +59,14 @@ export function SidePanel({
             )
           })}
         </div>
-        <p className="text-xs text-muted">{provider.missing || `${provider.hint}。`}</p>
+        <p className="text-xs text-muted">
+          {thread.computer && change.isPending
+            ? '正在存好家目录，再换过去…'
+            : provider.missing ||
+              (thread.computer
+                ? '我的电脑：几条对话共用。换一家会先存好家目录，共用它的对话一起换过去。'
+                : `${provider.hint}。`)}
+        </p>
         <ErrorNote error={change.error} />
       </div>
       <div role="tablist" className="flex gap-4 border-b border-line px-4">
@@ -87,7 +94,7 @@ export function SidePanel({
         <TerminalTab thread={thread} />
       </div>
       <div role="tabpanel" className={tab === 'skills' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'}>
-        <SkillsTab provider={thread.provider} />
+        <SkillsTab thread={thread} />
       </div>
     </>
   )

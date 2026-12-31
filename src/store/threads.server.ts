@@ -10,6 +10,7 @@ const toThread = (row: Record<string, unknown>): Thread => ({
   provider: row.provider as ProviderId,
   approval: row.approval as ApprovalMode,
   pairId: row.pair_id === null ? null : String(row.pair_id),
+  computer: Boolean(row.computer),
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 })
@@ -23,12 +24,12 @@ export function threadStore(db: DatabaseSync) {
     get,
     list: (): Array<Thread> =>
       db.prepare('SELECT * FROM threads ORDER BY updated_at DESC').all().map(toThread),
-    create(provider: ProviderId, title = UNTITLED, pairId: string | null = null): Thread {
+    create(provider: ProviderId, title = UNTITLED, pairId: string | null = null, computer = false): Thread {
       const id = randomUUID()
       const now = Date.now()
       db.prepare(
-        `INSERT INTO threads (id, title, provider, approval, pair_id, created_at, updated_at) VALUES (?, ?, ?, 'ask', ?, ?, ?)`,
-      ).run(id, title, provider, pairId, now, now)
+        `INSERT INTO threads (id, title, provider, approval, pair_id, computer, created_at, updated_at) VALUES (?, ?, ?, 'ask', ?, ?, ?, ?)`,
+      ).run(id, title, provider, pairId, Number(computer), now, now)
       return get(id)!
     },
     update(id: string, patch: Partial<Pick<Thread, 'title' | 'provider' | 'approval'>>) {

@@ -20,22 +20,24 @@ import { runSkillScript, skills } from './skills.server'
 
 export function machineTools(
   thread: Thread,
-  machines: ReturnType<typeof machineService>,
+  /** 用哪台机器，key 是机器登记里的编号 */
+  { machines, key }: { machines: ReturnType<typeof machineService>; key: string },
   work: WorkStore,
   watches: Pick<WatchService, 'create' | 'list' | 'remove'>,
   signal: AbortSignal,
 ) {
-  const { provider } = thread
+  const { provider, computer } = thread
+  const wakes = computer ? '' : '。不会叫醒机器'
   const needsApproval = thread.approval === 'ask'
 
   /** 换过机器的消息，跟着下一条命令的结果告诉 agent */
   let news = ''
   const open = async () => {
-    const { handle, recovery } = await machines.prepare(thread.id, provider, signal)
-    if (recovery) news = describeRecovery(recovery)
+    const { handle, recovery } = await machines.prepare(key, provider, signal)
+    if (recovery) news = describeRecovery(recovery, computer)
     return handle
   }
-  const files = async () => workspaceFiles(await open(), provider)
+  const files = async () => workspaceFiles(await open())
 
   /**
    * 会改文件的操作都走这里，写完传进 R2 才返回。机器中途断了就换一台、重新挂上固定存储，
@@ -44,7 +46,7 @@ export function machineTools(
   const working = async <T>(task: (handle: SandboxHandle) => Promise<T>) => {
     const handle = await open()
     try {
-      return await machines.working(thread.id, provider, handle, () => task(handle))
+      return await machines.working(key, provider, handle, () => task(handle))
     } catch (error) {
       if (!(error instanceof MachineLost)) throw error
       await open()
@@ -68,13 +70,14 @@ export function machineTools(
    * 查不到醒没醒就当醒着，最多是慢一点。
    */
   const direct = async () =>
-    (await machines.awake(thread.id, provider).catch(() => true)) ? null : work.files(thread.id)
+    // 「我的电脑」的文件在家目录里，只有机器读得到
+    computer || (await machines.awake(key, provider).catch(() => true)) ? null : work.files(thread.id)
   const inWorkspace = (path: string) => workspacePath(path, providerRoot(provider))
 
   return [
     toolDefinition({
       name: 'list_files',
-      description: '列出工作区里一个目录的内容。不会叫醒机器',
+      description: `列出工作区里一个目录的内容${wakes}`,
       inputSchema: z.object({ path: z.string().describe('目录，相对工作区；根目录写 .') }),
     }).server(async ({ path }) => {
       const r2 = await direct()
@@ -84,7 +87,7 @@ export function machineTools(
 
     toolDefinition({
       name: 'read_file',
-      description: '读一个文本文件。不会叫醒机器',
+      description: `读一个文本文件${wakes}`,
       inputSchema: z.object({ path: z.string() }),
     }).server(async ({ path }) => {
       const r2 = await direct()
@@ -93,7 +96,7 @@ export function machineTools(
 
     toolDefinition({
       name: 'write_file',
-      description: '新建或整个覆盖一个文件，缺的上级目录会自动建好。不会叫醒机器',
+      description: `新建或整个覆盖一个文件，缺的上级目录会自动建好${wakes}`,
       inputSchema: z.object({ path: z.string(), content: z.string() }),
       needsApproval,
     }).server(async ({ path, content }) => {
@@ -103,14 +106,14 @@ export function machineTools(
         return `已写入 ${path}`
       }
       return working(async (handle) => {
-        await workspaceFiles(handle, provider).write(path, content)
+        await workspaceFiles(handle).write(path, content)
         return `已写入 ${path}`
       })
     }),
 
     toolDefinition({
       name: 'edit_file',
-      description: '把文件里的一段原文换成新内容。原文必须在文件里正好出现一次。不会叫醒机器',
+      description: `把文件里的一段原文换成新内容。原文必须在文件里正好出现一次${wakes}`,
       inputSchema: z.object({ path: z.string(), oldText: z.string().min(1), newText: z.string() }),
       needsApproval,
     }).server(async ({ path, oldText, newText }) => {
@@ -126,8 +129,7 @@ export function machineTools(
         return `已修改 ${path}`
       }
       return working(async (handle) => {
-        const workspace = workspaceFiles(handle, provider)
-        await workspace.write(path, change(await workspace.read(path)))
+        await workspaceFiles(handle).edit(path, change)
         return `已修改 ${path}`
       })
     }),
@@ -182,7 +184,8 @@ export function machineTools(
       ),
     ),
 
-    toolDefinition({
+    // 对比任务会把机器弄断、退回存档，不能拿共用的电脑来试
+    ...(computer ? [] : [toolDefinition({
       name: 'run_drill',
       description:
         '在这条对话自己的机器上，把一个 skill 的 scripts/drill.mjs 从头走到尾：装好、当场弄断、看接不接得上，返回每一步的结果。先 load_skill 看说明，说明里写了用它才用',
@@ -196,7 +199,7 @@ export function machineTools(
         signal,
         onRows: (rows) => context?.emitCustomEvent('drill-rows', { rows }),
       }),
-    ),
+    )]),
 
     toolDefinition({
       name: 'start_service',

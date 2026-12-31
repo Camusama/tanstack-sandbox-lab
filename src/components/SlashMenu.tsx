@@ -2,11 +2,11 @@ import { useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { skillsQuery } from '../lib/queries'
-import { SLASH } from '../lib/types'
-import type { ProviderId } from '../lib/types'
+import { ownMachineOnly, SLASH } from '../lib/types'
+import type { Thread } from '../lib/types'
 
 /** 输入框开头打「/」时列出现在能用的 skill；打完名字、空了一格就收起来 */
-export function useSlash(provider: ProviderId, text: string, setText: (text: string) => void) {
+export function useSlash({ provider, computer }: Pick<Thread, 'provider' | 'computer'>, text: string, setText: (text: string) => void) {
   const id = useId()
   const input = useRef<HTMLTextAreaElement>(null)
   const [chosen, setChosen] = useState(0)
@@ -17,7 +17,7 @@ export function useSlash(provider: ProviderId, text: string, setText: (text: str
   const typed = SLASH.exec(text)
   const items =
     typed && typed[0] === text && closedAt !== text
-      ? (data ?? []).filter((skill) => !skill.blocked[provider] && skill.name.includes(typed[1]!))
+      ? (data ?? []).filter((skill) => !skill.blocked[provider] && !(computer && ownMachineOnly(skill)) && skill.name.includes(typed[1]!))
       : []
   const current = Math.min(chosen, items.length - 1)
 

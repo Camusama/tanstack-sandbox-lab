@@ -52,7 +52,7 @@ async function check(provider: ProviderId, db: DatabaseSync) {
 
   try {
     const handle = await step('开机', () => machines.open(threadId, provider))
-    const files = workspaceFiles(handle, provider)
+    const files = workspaceFiles(handle)
 
     await step('文件：机器写的 R2 里有，页面改的机器看得到', async () => {
       const page = work.files(threadId)
@@ -95,12 +95,12 @@ for i in 1 2 3; do echo $i >> log; done; test "$(wc -l < log)" -eq 3; rm -r d2; 
       await files.write('keep.txt', 'v1')
       const again = await machineService(db, work, mounts).open(threadId, provider)
       expect(again.id === handle.id, `换成了 ${again.id}`)
-      expect((await workspaceFiles(again, provider).read('keep.txt')) === 'v1', '文件丢了')
+      expect((await workspaceFiles(again).read('keep.txt')) === 'v1', '文件丢了')
     })
 
     await step('等它自己睡着，读写文件不叫醒它，跑命令才醒', async () => {
-      const thread: Thread = { id: threadId, title: '', provider, approval: 'auto', pairId: null, createdAt: 0, updatedAt: 0 }
-      const tools = machineTools(thread, machines, work, watchService(db), new AbortController().signal)
+      const thread: Thread = { id: threadId, title: '', provider, approval: 'auto', pairId: null, computer: false, createdAt: 0, updatedAt: 0 }
+      const tools = machineTools(thread, { machines, key: threadId }, work, watchService(db), new AbortController().signal)
       const use = async (name: string, input: object) => {
         const tool = tools.find((item) => item.name === name) as unknown as { execute: (input: object) => Promise<unknown> }
         const started = Date.now()
@@ -219,7 +219,7 @@ for i in 1 2 3; do echo $i >> log; done; test "$(wc -l < log)" -eq 3; rm -r d2; 
     await step('任务干到一半杀掉机器，新机器挂上 R2 接着干', async () => {
       const first = await machines.open(threadId, provider)
       const book = `for i in $(seq -w 1 12); do [ -s book/$i.md ] && continue; mkdir -p book; echo "第 $i 章" > book/$i.md; echo $i >> book/写过.log; sleep 2; done`
-      await workspaceFiles(first, provider).write("怪 名字's.sh", '#!/bin/bash\necho ok\n')
+      await workspaceFiles(first).write("怪 名字's.sh", '#!/bin/bash\necho ok\n')
       await runCommand(first, `head -c 30000000 /dev/urandom > 大.bin; touch 空的; sha256sum < 大.bin > 大.sum`)
       expect((await mounts.settle(first, 60)) === 0, '大文件没传完')
       const running = machines
@@ -243,21 +243,21 @@ for i in 1 2 3; do echo $i >> log; done; test "$(wc -l < log)" -eq 3; rm -r d2; 
       const kinds = work.events(threadId).map((event) => event.kind)
       expect(kinds.includes('lost') && kinds.includes('restored'), kinds.join())
       log(`  断之前传上去 ${chapters} 章，最后一个是断掉 ${((killedAt - recovery.save.at) / 1000).toFixed(1)} 秒前写的，新机器补完其余`)
-      await workspaceFiles(second, provider).write('keep.txt', 'v1')
+      await workspaceFiles(second).write('keep.txt', 'v1')
     })
 
     await step('存档再恢复：文件和机器一起回去', async () => {
       const before = await machines.open(threadId, provider)
       await runCommand(before, 'echo v1 > ~/soft.txt')
       await machines.checkpoint(threadId, provider, '存档')
-      await workspaceFiles(before, provider).write('keep.txt', 'v2')
-      await workspaceFiles(before, provider).write('later.txt', 'x')
+      await workspaceFiles(before).write('keep.txt', 'v2')
+      await workspaceFiles(before).write('later.txt', 'x')
       await runCommand(before, 'echo v2 > ~/soft.txt')
       await machines.restore(threadId, provider, machines.checkpoints(threadId, provider)[0]!.id)
       const restored = await machines.open(threadId, provider)
       const text = await runCommand(restored, 'cat keep.txt; echo; cat ~/soft.txt; ls later.txt 2>/dev/null; true')
       expect(text.stdout === 'v1\nv1\n', `恢复后是 ${text.stdout}`)
-      await workspaceFiles(restored, provider).write('keep.txt', 'v3')
+      await workspaceFiles(restored).write('keep.txt', 'v3')
       expect((await mounts.settle(restored, 20)) === 0, '恢复后写不进 R2')
       expect((await work.files(threadId).read('keep.txt')) === 'v3', '恢复后写的没到 R2')
     })

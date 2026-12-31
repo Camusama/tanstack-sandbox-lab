@@ -12,8 +12,8 @@ import {
   startMachine,
 } from '../server/functions'
 import { Button, ErrorNote } from './ui'
+import { HomeSection } from './Home'
 import { WorkSection } from './Work'
-
 
 export function MachineTab({ thread, provider }: { thread: Thread; provider: ProviderInfo }) {
   const client = useQueryClient()
@@ -55,7 +55,18 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
   if (!machine.data) return <div className="p-4"><ErrorNote error={machine.error} /></div>
   const { sandboxId, lastUsedAt, checkpoints } = machine.data
 
-  const storage = (
+  const { computer } = thread
+  const storage = computer ? (
+    <HomeSection
+      key={thread.provider}
+      thread={thread}
+      provider={provider}
+      sandboxId={sandboxId}
+      busy={busy}
+      onRecover={() => start.mutate()}
+      onChange={refresh}
+    />
+  ) : (
     <WorkSection
       key={thread.provider}
       thread={thread}
@@ -72,7 +83,9 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
       <div className="divide-y divide-line">
       <div className="space-y-3 p-4">
         <p>
-          这条对话在 {provider.label} 现在没有机器。让它跑命令时会自动开，也可以现在就开。只聊天、读写文件用不着机器。工作区在 R2 里，开机时挂上。
+          {computer
+            ? '电脑现在关着，没有占用机器。要用时会自动开一台，把家目录接回来，也可以现在就开。'
+            : `这条对话在 ${provider.label} 现在没有机器。让它跑命令时会自动开，也可以现在就开。只聊天、读写文件用不着机器。工作区在 R2 里，开机时挂上。`}
         </p>
         <Button look="primary" onClick={() => start.mutate()} disabled={busy}>
           {start.isPending ? '正在开机…' : '开一台'}
@@ -96,19 +109,23 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
         </dl>
         {confirm === 'destroy' ? (
           <div className="space-y-2">
-            <p>删掉这台机器和它的存档？工作区的文件在 R2 里，不会删；装过的软件不会回来。</p>
+            <p>
+              {computer
+                ? '先停掉里面的程序、存好家目录，再扔掉这台机器。下次用时开一台新的，家目录原样接回来；装在家目录外面的软件不会回来。'
+                : '删掉这台机器和它的存档？工作区的文件在 R2 里，不会删；装过的软件不会回来。'}
+            </p>
             <div className="flex gap-2">
               <Button look="danger" onClick={() => destroy.mutate()} disabled={busy}>
-                {destroy.isPending ? '正在删…' : '删除'}
+                {computer ? (destroy.isPending ? '正在存…' : '存好扔掉') : destroy.isPending ? '正在删…' : '删除'}
               </Button>
               <Button onClick={() => setConfirm(null)} disabled={busy}>
-                不删
+                {computer ? '先不' : '不删'}
               </Button>
             </div>
           </div>
         ) : (
-          <Button look="danger" onClick={() => setConfirm('destroy')} disabled={busy}>
-            删除机器
+          <Button look={computer ? 'plain' : 'danger'} onClick={() => setConfirm('destroy')} disabled={busy}>
+            {computer ? '换一台机器' : '删除机器'}
           </Button>
         )}
         <ErrorNote error={destroy.error ?? start.error} />
@@ -159,7 +176,7 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
         <ErrorNote error={preview.error} />
       </section>
 
-      <section className="space-y-3 p-4">
+      {!computer && <section className="space-y-3 p-4">
         <h2 className="font-medium">存档</h2>
         <p className="text-xs text-muted">机器和 R2 里的工作文件各存一份，恢复时一起回到那时候。</p>
         <form
@@ -206,7 +223,7 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
             </li>
           ))}
         </ul>
-      </section>
+      </section>}
     </div>
   )
 }

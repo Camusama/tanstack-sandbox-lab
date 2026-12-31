@@ -41,7 +41,7 @@ function Workbench() {
     void navigate({ search: { thread: id, ...(alone ? { solo: true } : {}) } })
   }
   const create = useMutation({
-    mutationFn: () => createThread({ data: {} }),
+    mutationFn: (computer: boolean) => createThread({ data: { computer } }),
     onSuccess: async (thread) => {
       await client.invalidateQueries({ queryKey: threadsQuery.queryKey })
       select(thread.id)
@@ -86,13 +86,13 @@ function Workbench() {
             threads={threads.data ?? []}
             current={both ? pair.map(({ id }) => id) : thread ? [thread.id] : []}
             onSelect={(id) => select(id)}
-            onCreate={() => create.mutate()}
+            onCreate={(computer = false) => create.mutate(computer)}
             onCompare={() => compare.mutate()}
             creating={create.isPending || compare.isPending}
           />
         </div>
         <main className={`${on('chat')} min-h-0 min-w-0 flex-col bg-panel`}>
-          <ErrorNote error={compare.error} />
+          <ErrorNote error={compare.error ?? (thread ? create.error : null)} />
           {both ? (
             <div className="grid min-h-0 flex-1 grid-rows-2 divide-y divide-line lg:grid-cols-2 lg:grid-rows-1 lg:divide-x lg:divide-y-0">
               {pair.map((item) => (
@@ -121,7 +121,7 @@ function Workbench() {
                   <p className="text-muted">
                     每条对话配一台云端沙箱机器，第一次跑命令时才会开机。
                   </p>
-                  <Button look="primary" onClick={() => create.mutate()} disabled={create.isPending}>
+                  <Button look="primary" onClick={() => create.mutate(false)} disabled={create.isPending}>
                     新建对话
                   </Button>
                 </>

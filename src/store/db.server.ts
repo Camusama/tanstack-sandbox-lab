@@ -8,9 +8,10 @@ export function openDatabase(file: string): DatabaseSync {
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;')
   db.exec(SCHEMA_SQL)
-  // 老库里没有这一列
-  if (!db.prepare('PRAGMA table_info(threads)').all().some(({ name }) => name === 'pair_id'))
-    db.exec('ALTER TABLE threads ADD COLUMN pair_id text')
+  // 老库里没有这几列
+  const columns = db.prepare('PRAGMA table_info(threads)').all().map(({ name }) => name)
+  if (!columns.includes('pair_id')) db.exec('ALTER TABLE threads ADD COLUMN pair_id text')
+  if (!columns.includes('computer')) db.exec('ALTER TABLE threads ADD COLUMN computer integer NOT NULL DEFAULT 0')
   // 进程死掉时还标着 running 的运行不可能再继续，否则页面会一直等它。
   db.exec(
     `UPDATE runs SET status = 'failed', error = '服务重启，这次回复中断了', finished_at = ${Date.now()}

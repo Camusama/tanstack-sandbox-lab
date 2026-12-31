@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { skillsQuery } from '../lib/queries'
-import type { ProviderId, SkillInfo } from '../lib/types'
+import { OWN_MACHINE, ownMachineOnly } from '../lib/types'
+import type { SkillInfo, Thread } from '../lib/types'
 import { ErrorNote } from './ui'
 
 export function where({ scripts, needsModel }: SkillInfo) {
@@ -8,8 +9,10 @@ export function where({ scripts, needsModel }: SkillInfo) {
   return needsModel ? '带脚本，在沙箱里跑，脚本自己调大模型' : '带脚本，在沙箱里跑'
 }
 
-export function SkillsTab({ provider }: { provider: ProviderId }) {
+export function SkillsTab({ thread }: { thread: Thread }) {
   const { data, error } = useQuery(skillsQuery)
+  const blocked = (skill: SkillInfo) =>
+    skill.blocked[thread.provider] || (thread.computer && ownMachineOnly(skill) ? OWN_MACHINE : '')
   return (
     <div className="space-y-3 p-4 text-[13px]">
       <ErrorNote error={error} />
@@ -17,7 +20,7 @@ export function SkillsTab({ provider }: { provider: ProviderId }) {
         <section key={skill.name} className="space-y-1.5 rounded-md border border-line p-3">
           <h3 className="font-mono font-medium">{skill.name}</h3>
           <p className="text-accent">{where(skill)}</p>
-          {skill.blocked[provider] && <p className="text-warn">现在不能用：{skill.blocked[provider]}</p>}
+          {blocked(skill) && <p className="text-warn">现在不能用：{blocked(skill)}</p>}
           <p className="text-muted">{skill.description}</p>
           <details>
             <summary className="cursor-pointer text-muted">

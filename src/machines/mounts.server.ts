@@ -54,9 +54,10 @@ export const INSTALL_FUSE = [
   'fi',
 ]
 
-export function machineMounts(config: R2Config, store: FixedStore) {
+/** workspace: false 是「我的电脑」：只挂人设和记忆，它的文件在家目录那块盘上 */
+export function machineMounts(config: R2Config, store: FixedStore, { workspace = true } = {}) {
   const disks = (threadId: string, root: string): Array<Disk> => [
-    { id: 'work', prefix: `${workPrefix(threadId)}files/`, at: root, write: true },
+    ...(workspace ? [{ id: 'work' as const, prefix: `${workPrefix(threadId)}files/`, at: root, write: true }] : []),
     { id: 'store', prefix: STORE_PREFIX, at: STORE_MOUNT, write: false },
   ]
 
@@ -80,7 +81,7 @@ export function machineMounts(config: R2Config, store: FixedStore) {
     return [
       `[ "$(cat ${HOME}/expires 2>/dev/null || echo 0)" -gt $(($(date +%s) + ${RENEW_SECONDS})) ] || exit 1`,
       // .env 里换过主钥匙的话，老的随时会失效
-      `grep -qxF "access_key_id = ${config.accessKeyId}" ${HOME}/work.conf || exit 1`,
+      `grep -qxF "access_key_id = ${config.accessKeyId}" ${HOME}/store.conf || exit 1`,
       ...mounted.map((line) => `{ ${line}; } || exit 1`),
       // 页面刚改完的那一两秒里，读到的可能还是旧的
       `for i in 1 2 3 4 5; do { ${fresh}; } && exit 0; sleep 0.5; ${call('store', 'vfs/forget')} >/dev/null; done`,
@@ -185,23 +186,28 @@ export function machineMounts(config: R2Config, store: FixedStore) {
   /** 同一台机器同时只挂一次，后来的排在后面再核对 */
   const inTurn = serial()
 
+  /** clean：机器刚恢复过存档，它自己盘上的缓存不能要 */
+  const mount = (handle: SandboxHandle, threadId: string, root: string, clean = false): Promise<void> =>
+    inTurn(handle.id, () => attach(handle, threadId, root, clean))
+
+  /** 等机器写的文件都传进 R2，返回还剩几个没传完 */
+  const settle = async (handle: SandboxHandle, seconds: number): Promise<number> => {
+    const result = await handle.process.exec(asRoot(flushed(seconds)), { cwd: '/' })
+    if (result.exitCode === 0) return 0
+    if (result.exitCode === 3) return Number(result.stdout.trim()) || 1
+    throw new Error(result.stderr.trim().slice(-300) || `退出码 ${result.exitCode}`)
+  }
+
   return {
-    /** clean：机器刚恢复过存档，它自己盘上的缓存不能要 */
-    attach(handle: SandboxHandle, threadId: string, root: string, clean = false): Promise<void> {
-      return inTurn(handle.id, () => attach(handle, threadId, root, clean))
-    },
+    attach: mount,
+    settle,
 
-    /** 挂上过没有。从没挂上过的机器里不会有没传完的文件 */
-    async everMounted(handle: SandboxHandle): Promise<boolean> {
-      return (await handle.process.exec(asRoot(`test -f ${HOME}/expires`), { cwd: '/' })).exitCode === 0
-    },
-
-    /** 等机器写的文件都传进 R2，返回还剩几个没传完 */
-    async settle(handle: SandboxHandle, seconds: number): Promise<number> {
-      const result = await handle.process.exec(asRoot(flushed(seconds)), { cwd: '/' })
-      if (result.exitCode === 0) return 0
-      if (result.exitCode === 3) return Number(result.stdout.trim()) || 1
-      throw new Error(result.stderr.trim().slice(-300) || `退出码 ${result.exitCode}`)
+    /** 删机器之前：把最后写的传完。从没挂上过的机器里不会有没传完的文件 */
+    async detach(handle: SandboxHandle, threadId: string, root: string): Promise<void> {
+      if ((await handle.process.exec(asRoot(`test -f ${HOME}/expires`), { cwd: '/' })).exitCode !== 0) return
+      await mount(handle, threadId, root)
+      const left = await settle(handle, 60)
+      if (left) throw new Error(`还有 ${left} 个文件没传进 R2，等一会儿再试`)
     },
 
     /**

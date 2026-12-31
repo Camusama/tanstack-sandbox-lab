@@ -10,7 +10,8 @@
     "test": "vitest run",
     "model-key": "node --env-file=.env --import tsx scripts/store-model-key.ts",
     "live": "node --env-file=.env --import tsx scripts/live-check.ts",
-    "live-drill": "node --env-file=.env --import tsx scripts/live-drill.ts"
+    "live-drill": "node --env-file=.env --import tsx scripts/live-drill.ts",
+    "live-computer": "node --env-file=.env --import tsx scripts/live-computer.ts"
   },
   "engines": {
     "node": ">=22.13"
