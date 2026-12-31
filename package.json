@@ -8,6 +8,7 @@
     "start": "HOST=127.0.0.1 PORT=3300 node --env-file=.env .output/server/index.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "model-key": "node --env-file=.env --import tsx scripts/store-model-key.ts",
     "live": "node --env-file=.env --import tsx scripts/live-check.ts"
   },
   "engines": {
@@ -22,6 +23,7 @@
     "@tanstack/ai-sandbox": "^1.7.4",
     "@tanstack/ai-sandbox-e2b": "^1.1.0",
     "@tanstack/ai-sandbox-sprites": "^1.1.0",
+    "@tanstack/ai-skills": "^1.0.9",
     "@tanstack/react-query": "^5.109.0",
     "@tanstack/react-router": "^1.172.1",
     "@tanstack/react-start": "^1.170.3",

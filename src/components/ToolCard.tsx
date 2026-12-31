@@ -12,6 +12,9 @@ const NAMES: Record<string, string> = {
   edit_file: '改文件',
   run_command: '跑命令',
   start_service: '起服务',
+  load_skill: '用 skill',
+  read_skill_resource: '读 skill 附件',
+  run_skill_script: '在沙箱里跑 skill',
   open_preview: '开预览',
 }
 
@@ -30,8 +33,16 @@ const field = (value: unknown, key: string): string => {
   return found === undefined || found === null ? '' : String(found)
 }
 
+/** 数组参数一项一行，批准前看得清每一项 */
+const list = (value: unknown, key: string): string => {
+  const found = typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined
+  return Array.isArray(found) ? found.join('\n') : ''
+}
+
 /** 收起来时那一行显示什么 */
 const headline = (input: unknown) =>
+  (field(input, 'skill') && `${field(input, 'skill')} ${field(input, 'script') || field(input, 'path')}`) ||
+  field(input, 'name') ||
   field(input, 'command') ||
   field(input, 'path') ||
   (field(input, 'port') && `端口 ${field(input, 'port')}`)
@@ -41,6 +52,9 @@ function Detail({ input }: { input: unknown }) {
   const blocks = [
     ['命令', field(input, 'command')],
     ['端口', field(input, 'port')],
+    ['Skill', field(input, 'skill')],
+    ['脚本', field(input, 'script')],
+    ['参数', list(input, 'args')],
     ['文件', field(input, 'path')],
     ['原文', field(input, 'oldText')],
     ['换成', field(input, 'newText')],
@@ -83,6 +97,7 @@ function Output({ value }: { value: unknown }) {
       </>
     )
   }
+  if (field(value, 'skill') && field(value, 'content')) return <Pre>{field(value, 'content')}</Pre>
   if (Array.isArray(value)) return <Pre>{value.length ? value.join('\n') : '（空目录）'}</Pre>
   return <Pre>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</Pre>
 }

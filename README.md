@@ -32,6 +32,17 @@ Sprites 和 E2B 看到的是同一份。没有机器时，页面上的「文件�
 
 **代价**：在工作区里装依赖比本地盘慢（express 加 vite，2 秒变成 10 到 19 秒），删除和改名每个文件约 0.1 秒。
 
+## Skill
+
+`skills/` 下每个文件夹一个，格式是通用的 [Agent Skills](https://agentskills.io/specification)。页面右边「Skill」里能看到。
+
+- **只有说明**（`meeting-minutes`）：后端读出来交给模型，不开机器。
+- **带脚本**（`doc-digest`）：整个文件夹放进沙箱执行。脚本自己调 DeepSeek，钥匙不在沙箱里，
+  由 E2B 的 Secrets、Sprites 的 Connectors 在请求离开沙箱时补上。
+
+`.env` 里填好 `DEEPSEEK_API_KEY` 后跑一次 `pnpm model-key`，存进这两家；换钥匙也是再跑一次。Sprites 那边用的是本机 `fly` 的登录，
+而且只有带 `tanstack-sandbox-lab-model` 标签的机器才放行。
+
 ## 还能做什么
 
 - 每条对话在每一家各有自己的一台机器，用到时才开，换走再换回来还是原来那台。

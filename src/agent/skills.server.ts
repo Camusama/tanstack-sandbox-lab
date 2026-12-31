@@ -1,0 +1,79 @@
+/**
+ * Skill：skills/ 下每个文件夹一个，格式是通用的 Agent Skills（SKILL.md）。
+ * 目录、load_skill、read_skill_resource 都用官方的 @tanstack/ai-skills，在本机服务里跑，不碰机器。
+ * 官方包只列出脚本、不执行，执行由这里做：把整个文件夹放进沙箱，再在工作区里跑。
+ */
+import { createHash, randomUUID } from 'node:crypto'
+import { extname, resolve } from 'node:path'
+import type { SandboxHandle } from '@tanstack/ai-sandbox'
+import type { SkillSource } from '@tanstack/ai-skills'
+import { skillDirectory } from '@tanstack/ai-skills/node'
+import type { CommandResult, ProviderId, SkillInfo } from '../lib/types'
+import { quote, runCommand } from '../machines/commands.server'
+import { modelEnv } from '../machines/model-access.server'
+
+export const skills = skillDirectory(resolve('skills'))
+
+const RUNNERS: Record<string, string> = { '.py': 'python3', '.sh': 'bash', '.js': 'node', '.mjs': 'node' }
+
+/** SKILL.md 的 metadata 里写了 model: required，脚本才能调大模型 */
+const needsModel = (metadata?: Record<string, string>) => metadata?.model === 'required'
+
+export async function listSkills(source: SkillSource = skills): Promise<Array<SkillInfo>> {
+  const found = await source.list()
+  return Promise.all(
+    found
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(async ({ name, description, metadata }) => ({
+        name,
+        description,
+        scripts: (await source.listScripts!(name)).map(({ path }) => path),
+        resources: await source.listResources!(name),
+        needsModel: needsModel(metadata),
+        content: await source.load(name),
+      })),
+  )
+}
+
+/** 放进机器，返回目录。目录名带内容的摘要：没变就不重复放，改过就是新目录 */
+async function install(source: SkillSource, handle: SandboxHandle, name: string): Promise<string> {
+  const files: Array<[string, string | Uint8Array]> = [['SKILL.md', await source.load(name)]]
+  for (const path of await source.listResources!(name)) files.push([path, await source.readResource!(name, path)])
+  for (const { path } of await source.listScripts!(name)) files.push([path, await source.readScript!(name, path)])
+
+  const hash = createHash('sha256')
+  for (const [path, body] of files) hash.update(`${path}\0`).update(body).update('\0')
+  const target = `/tmp/lab-skills/${name}-${hash.digest('hex').slice(0, 12)}`
+  if ((await handle.process.exec(`test -d ${target}`)).exitCode === 0) return target
+
+  // 先放到旁边，齐了再改名，断在半路不会留下缺文件的目录
+  const draft = `/tmp/lab-skills/.${randomUUID()}`
+  const folders = files.map(([path]) => quote(resolve(draft, path, '..')))
+  const run = async (command: string) => {
+    const result = await handle.process.exec(command)
+    if (result.exitCode !== 0) throw new Error(`skill 放不进机器：${result.stderr || result.stdout}`)
+  }
+  await run(`mkdir -p ${folders.join(' ')}`)
+  for (const [path, body] of files) await handle.fs.write(`${draft}/${path}`, body)
+  await run(`mv -T ${draft} ${target}`)
+  return target
+}
+
+export async function runSkillScript(
+  provider: ProviderId,
+  handle: SandboxHandle,
+  request: { skill: string; script: string; args: Array<string> },
+  options: { timeoutS?: number; signal?: AbortSignal } = {},
+  source: SkillSource = skills,
+): Promise<CommandResult> {
+  const { skill, script, args } = request
+  const scripts = (await source.listScripts!(skill)).map(({ path }) => path)
+  if (!scripts.includes(script))
+    throw new Error(`${skill} 里没有 ${script}。有的脚本：${scripts.join('、') || '无'}`)
+  const runner = RUNNERS[extname(script)]
+  if (!runner) throw new Error(`不会跑 ${script}，只支持 ${Object.keys(RUNNERS).join('、')}`)
+  const { metadata } = (await source.list()).find(({ name }) => name === skill)!
+  const folder = await install(source, handle, skill)
+  const env = needsModel(metadata) ? await modelEnv(provider, handle) : {}
+  return runCommand(handle, [runner, `${folder}/${script}`, ...args].map(quote).join(' '), { ...options, env })
+}

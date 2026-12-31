@@ -5,7 +5,7 @@ import type { CommandResult } from '../lib/types'
 const OUTPUT_LIMIT = 20_000
 export const MAX_TIMEOUT_S = 600
 
-const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`
+export const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`
 
 /** 太长就留头尾：开头说明在做什么，结尾通常是报错 */
 export function clip(text: string, limit = OUTPUT_LIMIT): { text: string; truncated: boolean } {
@@ -23,13 +23,13 @@ export function clip(text: string, limit = OUTPUT_LIMIT): { text: string; trunca
 export async function runCommand(
   handle: SandboxHandle,
   command: string,
-  options: { timeoutS?: number; signal?: AbortSignal } = {},
+  options: { timeoutS?: number; signal?: AbortSignal; env?: Record<string, string> } = {},
 ): Promise<CommandResult> {
   const timeoutS = Math.min(Math.max(1, Math.round(options.timeoutS ?? 120)), MAX_TIMEOUT_S)
   const started = Date.now()
   const result = await handle.process.exec(
     `timeout -k 5 ${timeoutS} bash -c ${quote(command)}`,
-    { cwd: WORKSPACE, ...(options.signal ? { signal: options.signal } : {}) },
+    { cwd: WORKSPACE, ...(options.env ? { env: options.env } : {}), ...(options.signal ? { signal: options.signal } : {}) },
   )
   const stdout = clip(result.stdout)
   const stderr = clip(result.stderr)

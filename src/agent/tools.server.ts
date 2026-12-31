@@ -4,11 +4,13 @@
  */
 import { toolDefinition } from '@tanstack/ai'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
+import { createResourceTool } from '@tanstack/ai-skills'
 import { z } from 'zod'
 import type { Thread } from '../lib/types'
 import { clip, MAX_TIMEOUT_S, runCommand, startService } from '../machines/commands.server'
 import { describeRecovery, MachineLost, workspaceFiles } from '../machines/machines.server'
 import type { machineService } from '../machines/machines.server'
+import { runSkillScript, skills } from './skills.server'
 
 export function machineTools(
   thread: Thread,
@@ -113,6 +115,31 @@ export function machineTools(
           signal,
           ...(timeoutSeconds ? { timeoutS: timeoutSeconds } : {}),
         }),
+      ),
+    ),
+
+    // 目录和 load_skill 由 api.chat.ts 里的 withSkills 加上
+    createResourceTool(skills),
+
+    toolDefinition({
+      name: 'run_skill_script',
+      description:
+        '在沙箱里跑一个 skill 自带的脚本。整个 skill 会先放进机器，脚本在工作区里执行，参数里的路径相对工作区。先 load_skill 看怎么用',
+      inputSchema: z.object({
+        skill: z.string().describe('skill 的名字'),
+        script: z.string().describe('load_skill 列出的脚本路径，比如 scripts/run.py'),
+        args: z.array(z.string()).default([]).describe('命令行参数，一项一个，不用加引号'),
+        timeoutSeconds: z.number().optional().describe(`最多等多少秒，默认 ${MAX_TIMEOUT_S}`),
+      }),
+      needsApproval,
+    }).server(async ({ skill, script, args, timeoutSeconds }) =>
+      command((handle) =>
+        runSkillScript(
+          provider,
+          handle,
+          { skill, script, args: args ?? [] },
+          { signal, timeoutS: timeoutSeconds ?? MAX_TIMEOUT_S },
+        ),
       ),
     ),
 

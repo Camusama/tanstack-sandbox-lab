@@ -5,6 +5,7 @@ import type { ProviderId, ProviderInfo, Thread } from '../lib/types'
 import { switchProvider } from '../server/functions'
 import { FilesTab } from './FilesTab'
 import { MachineTab } from './MachineTab'
+import { SkillsTab } from './SkillsTab'
 import { TerminalTab } from './TerminalTab'
 import { ErrorNote, ProviderDot } from './ui'
 
@@ -12,6 +13,7 @@ const TABS = [
   { id: 'machine', label: '机器' },
   { id: 'files', label: '文件' },
   { id: 'terminal', label: '终端' },
+  { id: 'skills', label: 'Skill' },
 ] as const
 
 export function SidePanel({
@@ -74,7 +76,7 @@ export function SidePanel({
           </button>
         ))}
       </div>
-      {/* 三个标签都留着不卸载，切走再回来时没保存的内容和终端记录还在 */}
+      {/* 标签都留着不卸载，切走再回来时没保存的内容和终端记录还在 */}
       <div role="tabpanel" className={tab === 'machine' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'}>
         <MachineTab thread={thread} provider={provider} />
       </div>
@@ -83,6 +85,9 @@ export function SidePanel({
       </div>
       <div role="tabpanel" className={tab === 'terminal' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         <TerminalTab thread={thread} />
+      </div>
+      <div role="tabpanel" className={tab === 'skills' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'}>
+        <SkillsTab />
       </div>
     </>
   )

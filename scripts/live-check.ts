@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { PROVIDER_IDS } from '../src/lib/types'
 import type { ProviderId, StoreFileName } from '../src/lib/types'
+import { runSkillScript } from '../src/agent/skills.server'
 import { runCommand, startService } from '../src/machines/commands.server'
 import { MachineLost, machineService, workspaceFiles } from '../src/machines/machines.server'
 import { providerInfo } from '../src/machines/providers.server'
@@ -114,6 +115,23 @@ for i in 1 2 3; do echo $i >> log; done; test "$(wc -l < log)" -eq 3; rm -r d2; 
         await new Promise((done) => setTimeout(done, 2000))
       }
       throw new Error(`${new URL(url).hostname} 打不开：${last}`)
+    })
+
+    await step('带脚本的 skill：放进机器跑，调得到大模型，机器里没有钥匙', async () => {
+      await files.write('doc/长文.txt', '四月在杭州开店，五月卖出 312 件，六月搬到苏州。\n'.repeat(60))
+      const digest = (...args: Array<string>) =>
+        runSkillScript(provider, handle, { skill: 'doc-digest', script: 'scripts/digest.py', args }, { timeoutS: 300 })
+      const plan = await digest('doc', '--dry-run')
+      expect(plan.exitCode === 0 && JSON.parse(plan.stdout).files === 1, `切块不对：${plan.stdout}${plan.stderr}`)
+      const done = await digest('doc', '--out', 'digest')
+      // 钥匙没补上会是 401；402 说明补上了，只是 DeepSeek 账户没钱
+      if (done.stderr.includes('HTTP 402')) log('  钥匙补上了，但 DeepSeek 余额不足，摘要没跑出来')
+      else expect(done.exitCode === 0 && (await files.read('digest/摘要.md')).trim(), `没跑成：${done.stderr}`)
+      // 只按钥匙的样子找，不把钥匙送进机器
+      const found = await handle.process.exec(
+        `{ env; grep -raohE 'sk-[0-9a-f]{32}' /tmp "$HOME" /etc; } 2>/dev/null | grep -cE 'sk-[0-9a-f]{32}'`,
+      )
+      expect(found.stdout.trim() === '0', '机器里搜得到像钥匙的东西')
     })
 
     await step('人设和记忆：读得到、root 写不进、拿钥匙直接写 R2 也不行', async () => {

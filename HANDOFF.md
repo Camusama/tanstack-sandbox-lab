@@ -24,6 +24,8 @@
 - 页面要有信息图标：一句话说存储在哪，下面用真实代码片段讲后端怎么走 S3 API、怎么挂到机器上，不要大段文字。
   片段写在 `StoreInfo.tsx`，改了 `r2.server.ts` 或 `mounts.server.ts` 要一起改。
 - 页面各处要能体现「长任务干到一半机器断了，能从固定存储恢复」。
+- skill 要支持两种：只有说明的不开机器；带脚本的在沙箱里跑，脚本自己能调大模型。用**典型做法**，不自己造中转。
+  沙箱里的大模型用 DeepSeek 官方接口。
 - 回答整段出现（不逐字）没关系，不用管。原因在 magpie 网关。
 - E2B、模型网关的密钥复制自 hatch-os-lab 本机的 `.env`，主人同意过。
 - Sprites 用本项目专用的令牌（主人让新建的），名叫 `tanstack-sandbox-lab`，只能动 `tslab-` 开头的机器。
@@ -41,6 +43,9 @@
 - `pnpm typecheck`、`pnpm test`、`pnpm build` 通过。
 - 主人的人设和记忆已从 `data/store` 搬进 R2，核对一致。本机那份现在没有代码会读，留着当备份，主人说删才删。
 
+- 两种 skill（2026-12-31）：会议纪要全程没开机器；长文摘要在 E2B 里调 DeepSeek 跑出摘要，走的是页面加真模型。
+  Sprites 上脚本也调通了，用的是一台手动加了标签的测试机，见「待主人定」。
+
 没验证的：
 
 - E2B 闲置 10 分钟暂停之后再叫醒，没有等着看过。
@@ -50,6 +55,11 @@
 待主人做：`.env` 里现在这把 R2 钥匙在聊天里贴过，而且能碰到账号里别的桶。换一把只选
 `tanstack-sandbox-lab` 的，填进 `.env`，重启服务，再把老的删掉。换完后开着的机器会在下次用时重新挂载。
 
+待主人定：Sprites 新开的机器还不能自动调大模型。连接器只放行带 `tanstack-sandbox-lab-model` 标签的机器，
+现在的项目令牌不许加标签，所以 `pnpm live sprites` 会停在 skill 那一步。要换一把会自动加标签的令牌（`POST /v1/tokens`，`policy` 里写 `name_prefix` 和 `label`），
+换之前先用 `fly sprites labels add` 给已有的 `tslab-` 机器补上标签，否则新令牌管不到它们。DeepSeek 的钥匙也在聊天里贴过，
+换的时候改 `.env` 再跑 `pnpm model-key`。
+
 ## 结构
 
 agent 循环跑在本机服务里，机器只是它的工具。没有用官方的 `withSandbox()`：它在停下或断线时会销毁机器。
@@ -57,6 +67,9 @@ agent 循环跑在本机服务里，机器只是它的工具。没有用官方�
 ```
 src/routes/api.chat.ts            对话入口：chat() + 持久化 + 断线续传
 src/agent/                        工具、系统提示词（带上人设和记忆）、停下
+skills/                           每个文件夹一个 skill，SKILL.md 格式
+src/agent/skills.server.ts        读 skill；把带脚本的放进沙箱执行
+src/machines/model-access.server.ts  沙箱里的脚本怎么调大模型
 src/store/r2.server.ts            R2 的读写，以及给机器签短期钥匙
 src/store/fixed-store.server.ts   人设和记忆的正本
 src/store/work-store.server.ts    工作文件：页面直接看和改、存档的副本、写入和断开的记录
@@ -81,6 +94,19 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
   不对就重挂；换钥匙前先等没传完的传完。核对时顺便清掉目录缓存，这样页面和另一家机器的改动才看得到。
 - `/workspace` 底下的空目录设成不可写（`chattr +i`），盘没挂上时写入会报错，不会悄悄留在机器里。
 
+## Skill
+
+- 格式是通用的 [Agent Skills](https://agentskills.io/specification)。目录、`load_skill`、`read_skill_resource` 用官方的
+  `@tanstack/ai-skills`，平时只给模型看名字和简介，用到才读全文。这些都在本机服务里，不碰机器。
+- 官方包不执行脚本，`run_skill_script` 是我们加的：把整个文件夹放到机器的 `/tmp/lab-skills/<名字>-<内容摘要>`，在工作区里跑。
+  支持 `.py`、`.sh`、`.js`、`.mjs`。
+- 脚本要调大模型，就在 SKILL.md 的 `metadata` 写 `model: required`（这是本项目的约定，规范里没有），
+  脚本会拿到 `OPENAI_BASE_URL`、`OPENAI_API_KEY`（占位的字，不是钥匙）、`OPENAI_MODEL`。
+- **钥匙由沙箱外面的代理补上**，沙箱里没有。钥匙存在两家自己的密钥库，`pnpm model-key` 存一次：
+  - E2B：Secret 存钥匙，「发往 api.deepseek.com 时补上」这条规则由代码在每次跑之前下发。
+  - Sprites：连接器里同时存钥匙和规则（只放行有标签的机器、只许 `/chat/completions`），脚本请求机器里的 `sprite.internal`。
+- 沙箱里的程序拿不到钥匙，但能借它调 DeepSeek，花的是账户余额，这一点两家都没有限额。
+
 ## 机器断了怎么接上
 
 - **写**：文件关上约 1 秒后由 rclone 传到 R2。`machines.working()` 每 5 秒看一眼 R2 多了什么，记到页面上；
@@ -94,6 +120,7 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 
 ## 坑
 
+- **Sprites 连接器不能按名字前缀放行**：那样项目令牌就不许再建这个前缀的机器（403），所以改用标签。
 - **短期钥匙不能原地续。** 同一把主钥匙签出来的 access key id 都一样，rclone 里的 AWS SDK 会按它缓存签名，
   换了密钥就报 `SignatureDoesNotMatch`，只能重新挂载。
 - **一直开着没关的文件不会上传**，关上才传。长任务要一份一份写成文件。

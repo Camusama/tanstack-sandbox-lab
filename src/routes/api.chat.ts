@@ -8,9 +8,11 @@ import {
   toServerSentEventsResponse,
 } from '@tanstack/ai'
 import { openaiCompatibleText } from '@tanstack/ai-openai/compatible'
+import { withSkills } from '@tanstack/ai-skills'
 import { reconstructChat, withPersistence } from '@tanstack/ai-persistence'
 import { systemPrompt } from '../agent/prompt.server'
 import { trackRun } from '../agent/runs.server'
+import { skills } from '../agent/skills.server'
 import { machineTools } from '../agent/tools.server'
 import { lab } from '../server/lab.server'
 
@@ -55,6 +57,7 @@ async function post(request: Request): Promise<Response> {
       agentLoopStrategy: maxIterations(40),
       abortController: run.controller,
       middleware: [
+        withSkills(skills),
         withPersistence(persistence),
         { name: 'forget-run', onFinish: run.done, onAbort: run.done, onError: run.done },
       ],

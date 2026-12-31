@@ -55,6 +55,18 @@ export interface Checkpoint {
 
 export const WORKSPACE = '/workspace'
 
+export interface SkillInfo {
+  name: string
+  description: string
+  /** 空 = 只有说明，用它不需要机器 */
+  scripts: Array<string>
+  resources: Array<string>
+  /** 脚本自己要调大模型 */
+  needsModel: boolean
+  /** SKILL.md 原文 */
+  content: string
+}
+
 /** 固定存储在 Cloudflare R2。人设和记忆不属于任何机器，机器里只读地挂着。 */
 export const STORE_FILES = ['Personal.md', 'Memory.md'] as const
 export type StoreFileName = (typeof STORE_FILES)[number]
