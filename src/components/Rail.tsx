@@ -40,7 +40,7 @@ export function Rail({
         ))}
       </ul>
       <StoreCards />
-      <SettingsButton />
+      <SettingsButton current={current} />
     </>
   )
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, File, FilePlus, Folder, FolderPlus, Pencil, RefreshCw, Trash2 } from 'lucide-react'
 import { filesQuery } from '../lib/queries'
@@ -15,11 +15,18 @@ type Action =
   | { kind: 'rename' | 'delete'; entry: FileEntry }
   | null
 
-export function FilesTab({ thread }: { thread: Thread }) {
+export function FilesTab({
+  thread,
+  onDirty,
+}: {
+  thread: Thread
+  /** 有没有没保存的改动 */
+  onDirty?: (dirty: boolean) => void
+}) {
   const [open, setOpen] = useState<string | null>(null)
   const [dir, setDir] = useState('.')
   if (open !== null)
-    return <Editor key={open} thread={thread} path={open} onClose={() => setOpen(null)} />
+    return <Editor key={open} thread={thread} path={open} onClose={() => setOpen(null)} onDirty={onDirty} />
   return <Browser key={dir} thread={thread} dir={dir} onDir={setDir} onOpen={setOpen} />
 }
 
@@ -84,7 +91,12 @@ function Browser({
         title="名字里不能有斜杠"
         required
         autoFocus
-        onKeyDown={(event) => event.key === 'Escape' && setAction(null)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return
+          // 只收起这个输入框，不连外面的弹窗一起关
+          event.preventDefault()
+          setAction(null)
+        }}
         className="h-8 min-w-0 flex-1 rounded-md border border-line bg-panel px-2 font-mono text-xs"
       />
       <Button type="submit" disabled={act.isPending}>
@@ -185,7 +197,17 @@ function Browser({
   )
 }
 
-function Editor({ thread, path, onClose }: { thread: Thread; path: string; onClose: () => void }) {
+function Editor({
+  thread,
+  path,
+  onClose,
+  onDirty,
+}: {
+  thread: Thread
+  path: string
+  onClose: () => void
+  onDirty?: (dirty: boolean) => void
+}) {
   const data = { threadId: thread.id, path }
   // 不跟着列表一起刷新，免得 agent 干完活把正在改的内容冲掉
   const file = useQuery({
@@ -208,6 +230,10 @@ function Editor({ thread, path, onClose }: { thread: Thread; path: string; onClo
     },
   })
   const dirty = draft !== null && draft !== file.data
+  useEffect(() => {
+    onDirty?.(dirty)
+    return () => onDirty?.(false)
+  }, [dirty, onDirty])
 
   return (
     <>
