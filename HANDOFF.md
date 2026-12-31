@@ -28,7 +28,9 @@
   沙箱里的大模型用 DeepSeek 官方接口。
 - 回答整段出现（不逐字）没关系，不用管。原因在 magpie 网关。
 - E2B、模型网关的密钥复制自 hatch-os-lab 本机的 `.env`，主人同意过。
-- Sprites 用本项目专用的令牌（主人让新建的），名叫 `tanstack-sandbox-lab`，只能动 `tslab-` 开头的机器。
+- Sprites 用本项目专用的令牌（主人同意新建的），名叫 `tanstack-sandbox-lab（自动加标签）`，只能动 `tslab-` 开头、
+  带 `tanstack-sandbox-lab-model` 标签的机器，新建的机器会自动带上这个标签。
+  重建时用 `POST /v1/tokens`，`policy` 里写 `name_prefix` 和 `label`。
   hatch-os-lab 的令牌限定了它自己的前缀，本项目用不了。
 - 跟主人用中文沟通。
 
@@ -44,7 +46,7 @@
 - 主人的人设和记忆已从 `data/store` 搬进 R2，核对一致。本机那份现在没有代码会读，留着当备份，主人说删才删。
 
 - 两种 skill（2026-12-31）：会议纪要全程没开机器；长文摘要在 E2B 里调 DeepSeek 跑出摘要，走的是页面加真模型。
-  Sprites 上脚本也调通了，用的是一台手动加了标签的测试机，见「待主人定」。
+  Sprites 也一样跑通了，`pnpm live sprites` 全部通过。
 
 没验证的：
 
@@ -55,10 +57,7 @@
 待主人做：`.env` 里现在这把 R2 钥匙在聊天里贴过，而且能碰到账号里别的桶。换一把只选
 `tanstack-sandbox-lab` 的，填进 `.env`，重启服务，再把老的删掉。换完后开着的机器会在下次用时重新挂载。
 
-待主人定：Sprites 新开的机器还不能自动调大模型。连接器只放行带 `tanstack-sandbox-lab-model` 标签的机器，
-现在的项目令牌不许加标签，所以 `pnpm live sprites` 会停在 skill 那一步。要换一把会自动加标签的令牌（`POST /v1/tokens`，`policy` 里写 `name_prefix` 和 `label`），
-换之前先用 `fly sprites labels add` 给已有的 `tslab-` 机器补上标签，否则新令牌管不到它们。DeepSeek 的钥匙也在聊天里贴过，
-换的时候改 `.env` 再跑 `pnpm model-key`。
+DeepSeek 的钥匙也在聊天里贴过，换的时候改 `.env` 再跑 `pnpm model-key`。
 
 ## 结构
 

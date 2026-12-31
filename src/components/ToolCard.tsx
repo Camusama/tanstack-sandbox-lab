@@ -136,7 +136,7 @@ export function ToolCard({
           : exitCode && exitCode !== '0'
           ? `退出码 ${exitCode}`
           : done
-            ? replaced ? '完成，换过机器' : '完成'
+            ? replaced ? '完成，新开了机器' : '完成'
             : busy
               ? '进行中'
               : '没做完'

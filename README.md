@@ -41,7 +41,7 @@ Sprites 和 E2B 看到的是同一份。没有机器时，页面上的「文件�
   由 E2B 的 Secrets、Sprites 的 Connectors 在请求离开沙箱时补上。
 
 `.env` 里填好 `DEEPSEEK_API_KEY` 后跑一次 `pnpm model-key`，存进这两家；换钥匙也是再跑一次。Sprites 那边用的是本机 `fly` 的登录，
-而且只有带 `tanstack-sandbox-lab-model` 标签的机器才放行。
+而且只有带 `tanstack-sandbox-lab-model` 标签的机器才放行，所以 `SPRITES_API_KEY` 要用 `policy.label` 是这个标签的令牌，它建的机器会自动带上。
 
 ## 还能做什么
 
