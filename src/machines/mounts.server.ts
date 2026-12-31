@@ -11,11 +11,13 @@
 import { randomUUID } from 'node:crypto'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { STORE_FILES, STORE_MOUNT, STORE_PREFIX } from '../lib/types'
+import { serial } from '../lib/serial'
 import type { StoreFile, StoreProof } from '../lib/types'
 import type { FixedStore } from '../store/fixed-store.server'
 import { r2Endpoint, shortKey } from '../store/r2.server'
 import type { R2Config } from '../store/r2.server'
 import { workPrefix } from '../store/work-store.server'
+import { quote } from './commands.server'
 
 const RCLONE = {
   version: '1.76.1',
@@ -35,7 +37,6 @@ interface Disk {
   write: boolean
 }
 
-const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`
 const asRoot = (script: string) => `sudo -n sh -c ${quote(script)}`
 const call = (disk: Disk['id'], method: string) =>
   `curl -sf --max-time 10 --unix-socket ${HOME}/${disk}.sock -X POST http://x/${method}`
@@ -182,19 +183,12 @@ export function machineMounts(config: R2Config, store: FixedStore) {
   }
 
   /** 同一台机器同时只挂一次，后来的排在后面再核对 */
-  const queue = new Map<string, Promise<void>>()
+  const inTurn = serial()
 
   return {
     /** clean：机器刚恢复过存档，它自己盘上的缓存不能要 */
     attach(handle: SandboxHandle, threadId: string, root: string, clean = false): Promise<void> {
-      const previous = queue.get(handle.id) ?? Promise.resolve()
-      const next = previous.catch(() => undefined).then(() => attach(handle, threadId, root, clean))
-      queue.set(handle.id, next)
-      const forget = () => {
-        if (queue.get(handle.id) === next) queue.delete(handle.id)
-      }
-      next.then(forget, forget)
-      return next
+      return inTurn(handle.id, () => attach(handle, threadId, root, clean))
     },
 
     /** 挂上过没有。从没挂上过的机器里不会有没传完的文件 */

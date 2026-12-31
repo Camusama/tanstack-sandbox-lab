@@ -38,3 +38,20 @@ test('用别的域名借道的请求拒掉', async () => {
   )
   expect(status).toBe(403)
 })
+
+test('浏览器走了，到机器的那条连接也跟着断，不然机器一直睡不着', async () => {
+  let closed = () => {}
+  const gone = new Promise<void>((done) => (closed = done))
+  const live = http.createServer((_, response) => {
+    response.write('data: 1\n\n')
+    response.on('close', closed)
+  })
+  await new Promise<void>((ready) => live.listen(0, '127.0.0.1', ready))
+  const url = await localPreview(`http://127.0.0.1:${(live.address() as AddressInfo).port}`, {})
+  const leave = new AbortController()
+  const page = await fetch(url, { signal: leave.signal })
+  await page.body!.getReader().read()
+  leave.abort()
+  await gone
+  live.close()
+}, 3000)

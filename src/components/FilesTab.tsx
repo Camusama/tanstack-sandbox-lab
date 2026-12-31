@@ -4,7 +4,7 @@ import { ArrowLeft, File, FilePlus, Folder, FolderPlus, Pencil, RefreshCw, Trash
 import { filesQuery } from '../lib/queries'
 import type { FileEntry, Thread } from '../lib/types'
 import { makeDirectory, readFile, removeFile, renameFile, writeFile } from '../server/functions'
-import { Button, ErrorNote, IconButton } from './ui'
+import { Button, ErrorNote, IconButton, Unsaved } from './ui'
 
 const join = (dir: string, name: string) => (dir === '.' ? name : `${dir}/${name}`)
 const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '.')
@@ -218,12 +218,7 @@ function Editor({
   const [draft, setDraft] = useState<string | null>(null)
   const [leaving, setLeaving] = useState(false)
   const save = useMutation({
-    mutationFn: async (content: string) => {
-      // 打开之后文件变过，就不能拿旧稿盖掉它
-      if ((await readFile({ data })) !== file.data)
-        throw new Error('这个文件在别处已经改过。把你的改动复制走，重新打开再改')
-      await writeFile({ data: { ...data, content } })
-    },
+    mutationFn: (content: string) => writeFile({ data: { ...data, content, base: file.data } }),
     onSuccess: async () => {
       await file.refetch()
       setDraft(null)
@@ -252,11 +247,7 @@ function Editor({
       </div>
       {leaving && (
         <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-          <span className="flex-1">改动还没保存。</span>
-          <Button look="danger" onClick={onClose}>
-            不要了
-          </Button>
-          <Button onClick={() => setLeaving(false)}>接着改</Button>
+          <Unsaved onDrop={onClose} onStay={() => setLeaving(false)} />
         </div>
       )}
       <ErrorNote error={file.error ?? save.error} />

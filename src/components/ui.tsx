@@ -59,3 +59,16 @@ export function ProviderDot({ provider }: { provider: ProviderId }) {
     />
   )
 }
+
+/** 改动没保存就想离开时问一句。放在一行 flex 里 */
+export function Unsaved({ onDrop, onStay }: { onDrop: () => void; onStay: () => void }) {
+  return (
+    <>
+      <span className="flex-1">改动还没保存。</span>
+      <Button look="danger" onClick={onDrop}>
+        不要了
+      </Button>
+      <Button onClick={onStay}>接着改</Button>
+    </>
+  )
+}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
 import { awakeQuery, machineKey, machineQuery } from '../lib/queries'
+import { shortTime } from '../lib/time'
 import type { ProviderInfo, Thread } from '../lib/types'
 import {
   createCheckpoint,
@@ -13,13 +14,6 @@ import {
 import { Button, ErrorNote } from './ui'
 import { WorkSection } from './Work'
 
-const time = (at: number) =>
-  new Date(at).toLocaleString('zh-CN', {
-    month: 'numeric',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 
 export function MachineTab({ thread, provider }: { thread: Thread; provider: ProviderInfo }) {
   const client = useQueryClient()
@@ -98,7 +92,7 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
           <dt className="text-muted">现在</dt>
           <dd>{awake.data === undefined ? '…' : awake.data ? '醒着' : '睡着，跑命令时才叫醒'}</dd>
           <dt className="text-muted">上次用</dt>
-          <dd>{lastUsedAt ? time(lastUsedAt) : '还没用过'}</dd>
+          <dd>{lastUsedAt ? shortTime(lastUsedAt) : '还没用过'}</dd>
         </dl>
         {confirm === 'destroy' ? (
           <div className="space-y-2">
@@ -194,7 +188,7 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
           {checkpoints.map((item) => (
             <li key={item.id} className="flex flex-wrap items-center gap-2">
               <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              <span className="text-xs text-muted">{time(item.createdAt)}</span>
+              <span className="text-xs text-muted">{shortTime(item.createdAt)}</span>
               {confirm === item.id ? (
                 <>
                   <Button look="danger" onClick={() => restore.mutate(item.id)} disabled={busy}>

@@ -3,7 +3,7 @@ import { Settings, X } from 'lucide-react'
 import { SettingsFiles } from './SettingsFiles'
 import { SettingsSkills } from './SettingsSkills'
 import { SettingsWatches } from './Watches'
-import { Button, IconButton } from './ui'
+import { IconButton, Unsaved } from './ui'
 
 const PAGES = [
   { id: 'skills', label: 'Skill' },
@@ -76,17 +76,13 @@ function SettingsDialog({ current, onClose }: { current: string | undefined; onC
         </header>
         {next && dirty && (
           <div role="alert" className="flex items-center gap-2 border-b border-line px-4 py-2">
-            <span className="flex-1">改动还没保存。</span>
-            <Button
-              look="danger"
-              onClick={() => {
+            <Unsaved
+              onDrop={() => {
                 setNext(null)
                 next()
               }}
-            >
-              不要了
-            </Button>
-            <Button onClick={() => setNext(null)}>接着改</Button>
+              onStay={() => setNext(null)}
+            />
           </div>
         )}
         {page === 'skills' && <SettingsSkills />}

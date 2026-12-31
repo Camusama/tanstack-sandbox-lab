@@ -7,6 +7,7 @@
  * 页面上的「文件」直接读写 R2，没有机器也能用。agent 的文件工具在机器睡着时也走这里，不叫醒它。
  */
 import type { DatabaseSync } from 'node:sqlite'
+import { asText, inOrder } from '../lib/files'
 import { WORK_SHOWN, WORKSPACE } from '../lib/types'
 import type { FileEntry, ProviderId, WorkEvent, WorkSave } from '../lib/types'
 import { workspacePath } from '../machines/paths'
@@ -16,15 +17,11 @@ import type { Bucket, Listed, StoredObject } from './r2.server'
 const KEEP_EVENTS = 100
 /** 后台服务随时可能写文件，页面开着时隔一阵重新看一眼 */
 const STALE_MS = 30_000
-const READ_LIMIT = 512 * 1024
 const INSTALLED = /(^|\/)(node_modules|\.venv|venv|__pycache__|\.cache|\.git)\//
 
 const textOf = (found: StoredObject | null): string => {
   if (!found) throw new Error('这个文件不在了')
-  if (found.body.length > READ_LIMIT)
-    throw new Error(`文件有 ${Math.round(found.body.length / 1024)} KB，超过 512 KB，不能直接打开`)
-  if (found.body.includes(0)) throw new Error('这是二进制文件，不能当文本打开')
-  return found.body.toString('utf8')
+  return asText(found.body)
 }
 
 type EventInput = WorkEvent extends infer E ? (E extends unknown ? Omit<E, 'at'> : never) : never
@@ -64,19 +61,22 @@ export function workStore(db: DatabaseSync, bucket: Bucket) {
     }
   }
 
-  const events = (threadId: string): Array<WorkEvent> =>
+  const events = (threadId: string, limit = KEEP_EVENTS): Array<WorkEvent> =>
     db
       .prepare('SELECT event_json FROM work_events WHERE thread_id = ? ORDER BY id DESC LIMIT ?')
-      .all(threadId, KEEP_EVENTS)
+      .all(threadId, limit)
       .map((row) => JSON.parse(String(row.event_json)) as WorkEvent)
   const note = (threadId: string, event: EventInput) => {
-    const last = events(threadId)[0]
+    const last = events(threadId, 1)[0]
     // 新机器一直开不出来时会反复发现同一台断了，只记一次
     if (event.kind === 'lost' && last?.kind === 'lost' && last.sandboxId === event.sandboxId) return
     db.prepare('INSERT INTO work_events (thread_id, event_json) VALUES (?, ?)').run(
       threadId,
       JSON.stringify({ ...event, at: Date.now() }),
     )
+    db.prepare(
+      'DELETE FROM work_events WHERE thread_id = ? AND id <= (SELECT id FROM work_events WHERE thread_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?)',
+    ).run(threadId, threadId, KEEP_EVENTS)
   }
 
   const pathIn = (path: string) => workspacePath(path).slice(WORKSPACE.length + 1)
@@ -141,9 +141,7 @@ export function workStore(db: DatabaseSync, bucket: Bucket) {
           const type = deeper.length ? 'dir' : 'file'
           entries.set(child!, { name: child!, path: `${WORKSPACE}/${prefix}${child}`, type })
         }
-        return [...entries.values()].sort((a, b) =>
-          a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1,
-        )
+        return inOrder([...entries.values()])
       },
       async read(path: string): Promise<string> {
         return textOf(await bucket.get(files(threadId) + fileIn(path)))

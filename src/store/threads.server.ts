@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { ApprovalMode, Checkpoint, ProviderId, Thread } from '../lib/types'
 
-export const UNTITLED = '新对话'
+const UNTITLED = '新对话'
 
 const toThread = (row: Record<string, unknown>): Thread => ({
   id: String(row.id),
@@ -53,7 +53,7 @@ export function threadStore(db: DatabaseSync) {
   }
 }
 
-export interface StoredCheckpoint extends Checkpoint {
+interface StoredCheckpoint extends Checkpoint {
   snapshotId: string
 }
 

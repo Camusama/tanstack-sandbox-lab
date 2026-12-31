@@ -77,3 +77,13 @@ test('删对话时文件、存档和记录一起删，别的对话还在', async
   expect(await names()).toEqual(['work/t10/files/a'])
   expect(work.events('t1')).toEqual([])
 })
+
+test('记录只留最近一百条，库不会越来越大', () => {
+  const db = openDatabase(':memory:')
+  const { note, events } = workStore(db, bucket)
+  note('t2', { kind: 'started', ...where })
+  for (let i = 0; i < 130; i++) note('t1', { kind: 'edited', path: String(i), by: 'page' })
+  expect(events('t1')).toHaveLength(100)
+  expect(events('t1')[0]).toMatchObject({ path: '129' })
+  expect(db.prepare('SELECT count(*) AS n FROM work_events').get()).toMatchObject({ n: 101 })
+})

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { fetchServerSentEvents, useChat } from '@tanstack/ai-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, Square } from 'lucide-react'
 import Markdown from 'react-markdown'
+import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { fenceUrls } from '../lib/markdown'
 import { machineKey, threadsQuery, watchesQuery } from '../lib/queries'
@@ -25,6 +26,19 @@ const EXAMPLES = [
   '把这段整理成会议纪要：小李下周三前改完登录页；涨价没定，要先查竞品价格；大家同意先上安卓版',
   '把工作区里的文件都读完，写一份摘要',
 ]
+
+const PLUGINS = [remarkGfm]
+const PARTS: Components = {
+  a: ({ node: _, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
+}
+/** 排版很费时间，字没变就不重排：新字一直在来，前面的消息不该跟着重来 */
+const Prose = memo(({ text }: { text: string }) => (
+  <div className="prose min-w-0 break-words">
+    <Markdown remarkPlugins={PLUGINS} components={PARTS}>
+      {fenceUrls(text)}
+    </Markdown>
+  </div>
+))
 
 export function Chat({ thread }: { thread: Thread }) {
   const client = useQueryClient()
@@ -121,18 +135,7 @@ export function Chat({ thread }: { thread: Thread }) {
                 {message.parts.map((part, index) => {
                   if (part.type === 'text')
                     return part.content.trim() ? (
-                      <div key={index} className="prose min-w-0 break-words">
-                        <Markdown
-                          remarkPlugins={[remarkGfm]}
-                          components={{
-                            a: ({ node: _, ...props }) => (
-                              <a {...props} target="_blank" rel="noreferrer" />
-                            ),
-                          }}
-                        >
-                          {fenceUrls(part.content)}
-                        </Markdown>
-                      </div>
+                      <Prose key={index} text={part.content} />
                     ) : null
                   if (part.type === 'thinking')
                     return part.content.trim() ? (

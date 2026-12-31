@@ -6,6 +6,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { defineSandbox, defineWorkspace } from '@tanstack/ai-sandbox'
 import type { SandboxEnsureContext, SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
+import { asText, inOrder } from '../lib/files'
+import { serial } from '../lib/serial'
 import { PROVIDER_IDS, WORK_LOOK_SECONDS } from '../lib/types'
 import type { Checkpoint, FileEntry, Machine, ProviderId, WorkSave } from '../lib/types'
 import { sqliteInstanceStore } from '../store/instances.server'
@@ -16,10 +18,8 @@ import { workspacePath } from './paths'
 import { localPreview } from './preview-proxy.server'
 import { checkpointsOutliveMachine, providerEntry, providerRoot } from './providers.server'
 
-const READ_LIMIT = 512 * 1024
-
 /** 测试里换成假的 provider */
-export type OpenProvider = (id: ProviderId) => SandboxProvider
+type OpenProvider = (id: ProviderId) => SandboxProvider
 
 /** 活干到一半机器没了 */
 export class MachineLost extends Error {
@@ -29,7 +29,7 @@ export class MachineLost extends Error {
 }
 
 /** 这次拿到的是新机器，/workspace 重新挂上了固定存储 */
-export interface Recovery {
+interface Recovery {
   lost: boolean
   save: WorkSave | null
 }
@@ -90,7 +90,7 @@ export function machineService(
     checkpoints.clear(threadId, provider)
   }
 
-  const opening = new Map<string, Promise<unknown>>()
+  const inTurn = serial()
 
   /** 取这条对话的机器，没有就建。R2 挂好了才算能用，每次都核对 */
   const prepare = (
@@ -98,8 +98,7 @@ export function machineService(
     provider: ProviderId,
     signal?: AbortSignal,
   ): Promise<{ handle: SandboxHandle; recovery: Recovery | null }> => {
-    const slot = `${threadId} ${provider}`
-    const next = (opening.get(slot) ?? Promise.resolve()).then(async () => {
+    return inTurn(`${threadId} ${provider}`, async () => {
       signal?.throwIfAborted()
       const sandbox = definition(provider)
       const known = record(threadId, provider)?.provider_sandbox_id
@@ -127,8 +126,6 @@ export function machineService(
       else work.note(threadId, { kind: 'started', ...where })
       return { handle, recovery: lost || save ? { lost, save } : null }
     })
-    opening.set(slot, next.catch(() => undefined))
-    return next
   }
 
   const open = async (threadId: string, provider: ProviderId, signal?: AbortSignal) =>
@@ -342,16 +339,10 @@ export function workspaceFiles(handle: SandboxHandle, provider: ProviderId) {
   return {
     async list(path: string): Promise<Array<FileEntry>> {
       const entries = await handle.fs.list(at(path))
-      return entries
-        .map(({ name, path, type }) => ({ name, path, type }))
-        .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1))
+      return inOrder(entries.map(({ name, path, type }) => ({ name, path, type })))
     },
     async read(path: string): Promise<string> {
-      const bytes = await handle.fs.readBytes(at(path))
-      if (bytes.length > READ_LIMIT)
-        throw new Error(`文件有 ${Math.round(bytes.length / 1024)} KB，超过 512 KB，不能直接打开`)
-      if (bytes.includes(0)) throw new Error('这是二进制文件，不能当文本打开')
-      return new TextDecoder().decode(bytes)
+      return asText(await handle.fs.readBytes(at(path)))
     },
     async write(path: string, content: string) {
       const target = at(path)

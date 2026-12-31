@@ -84,7 +84,6 @@ CREATE TABLE IF NOT EXISTS watch_changes (
   seen integer NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS watch_changes_watch ON watch_changes (watch_id, id);
-DROP TABLE IF EXISTS ready_machines;
 CREATE TABLE IF NOT EXISTS checkpoints (
   id text PRIMARY KEY NOT NULL,
   thread_id text NOT NULL,

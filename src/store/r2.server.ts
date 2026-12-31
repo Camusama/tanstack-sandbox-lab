@@ -31,11 +31,10 @@ export function r2Config(env = process.env): R2Config {
 
 export const r2Endpoint = ({ accountId }: R2Config) => `https://${accountId}.r2.cloudflarestorage.com`
 
-export interface ShortKey {
+interface ShortKey {
   accessKeyId: string
   secretAccessKey: string
   sessionToken: string
-  expiresAt: number
 }
 
 /** 签一把只能动某个目录的短期钥匙。算法见 R2 文档 authenticate-r2-temp-credentials */
@@ -65,7 +64,6 @@ export function shortKey(
     accessKeyId: config.accessKeyId,
     secretAccessKey: createHash('sha256').update(jwt).digest('hex'),
     sessionToken: Buffer.from(`jwt/${jwt}`).toString('base64'),
-    expiresAt: (now + options.seconds) * 1000,
   }
 }
 
@@ -99,11 +97,10 @@ const plain = (xml: string) =>
 const escaped = (text: string) =>
   text.replace(/[&<>"'\u0000-\u001f]/g, (char) => `&#${char.charCodeAt(0)};`)
 
-export function r2Bucket(config: R2Config, key?: ShortKey): Bucket {
+export function r2Bucket(config: R2Config): Bucket {
   const client = new AwsClient({
-    accessKeyId: key?.accessKeyId ?? config.accessKeyId,
-    secretAccessKey: key?.secretAccessKey ?? config.secretAccessKey,
-    ...(key ? { sessionToken: key.sessionToken } : {}),
+    accessKeyId: config.accessKeyId,
+    secretAccessKey: config.secretAccessKey,
     service: 's3',
     region: 'auto',
     retries: 3,

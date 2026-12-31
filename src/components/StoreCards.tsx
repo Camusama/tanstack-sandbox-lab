@@ -6,7 +6,7 @@ import { STORE_FILE_LIMIT } from '../lib/types'
 import type { StoreFile, StoreFileName } from '../lib/types'
 import { saveStoreFile } from '../server/functions'
 import { StoreInfo } from './StoreInfo'
-import { Button, ErrorNote } from './ui'
+import { Button, ErrorNote, Unsaved } from './ui'
 
 const LOOKS: Record<StoreFileName, { title: string; hint: string; background: string }> = {
   'Personal.md': {
@@ -112,13 +112,7 @@ function StoreEditor({ file, onClose }: { file: StoreFile; onClose: () => void }
         <ErrorNote error={save.error} />
         <div className="flex items-center justify-end gap-2">
           {leaving ? (
-            <>
-              <span className="mr-auto">改动还没保存。</span>
-              <Button look="danger" onClick={onClose}>
-                不要了
-              </Button>
-              <Button onClick={() => setLeaving(false)}>接着改</Button>
-            </>
+            <Unsaved onDrop={onClose} onStay={() => setLeaving(false)} />
           ) : (
             <>
               <Button onClick={leave} disabled={save.isPending}>

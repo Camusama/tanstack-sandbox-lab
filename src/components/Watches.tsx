@@ -3,12 +3,11 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { threadsQuery, watchesQuery } from '../lib/queries'
 import { WATCH_MINUTES } from '../lib/types'
+import { shortTime } from '../lib/time'
 import type { Watch, WatchChange } from '../lib/types'
 import { checkWatch, createWatch, deleteWatch, pauseWatch, seeWatchChange } from '../server/functions'
 import { Button, ErrorNote } from './ui'
 
-const time = (at: number) =>
-  new Date(at).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const every = (minutes: number) => (minutes % 60 ? `每 ${minutes} 分钟` : `每 ${minutes / 60} 小时`)
 
 export const useUnseen = (threadId: string) =>
@@ -46,7 +45,7 @@ export function WatchAlerts({ threadId, disabled, onAsk }: { threadId: string; d
     <section aria-label="定时检查的提醒" className="space-y-2 rounded-lg border border-warn/50 bg-warn-bg p-3 text-[13px]" role="status">
       <p>
         <span className="font-medium">{watch.title}</span> {change.kind === 'changed' ? '变了' : '查不了'}{' '}
-        <span className="text-xs text-muted">{time(change.at)}</span>
+        <span className="text-xs text-muted">{shortTime(change.at)}</span>
       </p>
       <div className="max-h-40 overflow-y-auto">
         <Change change={change} />
@@ -148,7 +147,7 @@ function WatchRow({ watch, thread }: { watch: Watch; thread: string }) {
         {watch.url}
       </a>
       <p className="text-xs text-muted">
-        {watch.paused ? '停着' : every(watch.minutes)}，{part}。查了 {watch.checks} 次，上次 {time(watch.checkedAt)}。在「{thread}」里提醒。
+        {watch.paused ? '停着' : every(watch.minutes)}，{part}。查了 {watch.checks} 次，上次 {shortTime(watch.checkedAt)}。在「{thread}」里提醒。
       </p>
       {watch.error && <p className="text-warn">上次没查成：{watch.error}</p>}
       <pre className="max-h-24 overflow-auto rounded-md bg-raised p-2 font-mono text-xs break-words whitespace-pre-wrap">
@@ -160,7 +159,7 @@ function WatchRow({ watch, thread }: { watch: Watch; thread: string }) {
           <ol className="mt-2 space-y-2">
             {watch.changes.map((change) => (
               <li key={change.id} className="space-y-1">
-                <p className="text-xs text-muted">{time(change.at)}</p>
+                <p className="text-xs text-muted">{shortTime(change.at)}</p>
                 <Change change={change} />
               </li>
             ))}

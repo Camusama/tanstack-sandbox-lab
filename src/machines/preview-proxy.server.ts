@@ -6,6 +6,7 @@
 import http from 'node:http'
 import https from 'node:https'
 import type { AddressInfo } from 'node:net'
+import { pipeline } from 'node:stream'
 
 const running = new Map<string, { url: string; headers: Record<string, string> }>()
 
@@ -35,12 +36,16 @@ export async function localPreview(target: string, headers: Record<string, strin
     const upstream = forward(request)
     upstream.on('response', (reply) => {
       response.writeHead(reply.statusCode ?? 502, reply.headers)
-      reply.pipe(response)
+      pipeline(reply, response, () => {})
     })
     upstream.on('error', () => {
       if (!response.headersSent)
         response.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' })
       response.end('机器没有回应')
+    })
+    // 浏览器走了就断开机器那头：连接开着，机器睡不着，一直计费
+    response.on('close', () => {
+      if (!response.writableFinished) upstream.destroy()
     })
     request.pipe(upstream)
   })
@@ -54,6 +59,8 @@ export async function localPreview(target: string, headers: Record<string, strin
       socket.write(rest)
       remote.pipe(socket).pipe(remote)
       remote.on('error', () => socket.destroy())
+      remote.on('close', () => socket.destroy())
+      socket.on('close', () => remote.destroy())
     })
     upstream.on('response', () => socket.destroy())
     upstream.on('error', () => socket.destroy())

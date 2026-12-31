@@ -8,7 +8,6 @@ import { Sandbox as E2B } from 'e2b'
 import type { ProviderId } from '../lib/types'
 import { quote } from '../machines/commands.server'
 import type { machineService } from '../machines/machines.server'
-import { providerInfo } from '../machines/providers.server'
 import { spriteApi } from '../machines/sprites.server'
 
 type Machines = ReturnType<typeof machineService>
@@ -51,27 +50,25 @@ interface Ways {
   reachLimit: () => Promise<unknown>
   /** 开始睡。自己会睡的那家只是不再拦着 */
   letSleep: () => Promise<unknown>
-  /** 收拾掉上面装的服务和定时 */
-  tidy: (names: Array<string>) => Promise<unknown>
+  /** 收拾掉上面装的服务和定时，包括以前半路断掉没收拾的 */
+  tidy: () => Promise<unknown>
 }
 
 function spriteWays(handle: SandboxHandle): Ways {
   const call = (method: string, path: string, body?: object) =>
     spriteApi(process.env.SPRITES_API_KEY!.trim(), method, `/${handle.id}${path}`, body)
+  const list = async (kind: 'services' | 'automations') => ((await call('GET', `/${kind}`)) as { data: any }).data
   const service = (name: string, argv: Array<string>, port: number | null) =>
     call('PUT', `/services/${name}`, {
       ...(port ? { endpoint: { port, protocol: 'http' } } : {}),
       restart: 'always',
       process: { argv },
     })
-  const drop = (path: string) =>
-    call('DELETE', path).catch((error: Error) => {
-      if (!error.message.includes('（404）')) throw error
-    })
+  const drop = (path: string) => call('DELETE', path)
   /** 网址只通到名叫 http 的那个服务 */
-  const named = (name: string, port: number | null) => (port ? 'http' : name)
+  const named = (name: string, port: number | null) => (port ? 'http' : `drill-${name}`)
   const letSleep = async () => {
-    await drop('/services/stay-on')
+    await drop('/services/drill-stay-on')
     await drop('/keep-awake')
   }
   return {
@@ -83,7 +80,7 @@ function spriteWays(handle: SandboxHandle): Ways {
       const [now, next] = [new Date(), new Date(Date.now() + HOUR)]
       const both = (part: (time: Date) => number) => [...new Set([part(now), part(next)])].join(',')
       const expression = `* ${both((t) => t.getUTCHours())} ${both((t) => t.getUTCDate())} * *`
-      return call('PUT', `/automations/${name}`, {
+      return call('PUT', `/automations/drill-${name}`, {
         when: { type: 'cron', expression, timezone: 'UTC' },
         action: { type: 'exec', argv: ['sudo', '-n', ...argv], after: 'sleep_if_woken', timeout: 50 },
       })
@@ -92,7 +89,7 @@ function spriteWays(handle: SandboxHandle): Ways {
     // 本机服务要是半路没了，没人来收拾，机器也会自己睡，不会一直计费
     async stayOn() {
       const renew = 'for i in {1..15}; do /.sprite/bin/sprite-env keep-awake --for 5m; sleep 120; done; sleep infinity'
-      await service('stay-on', ['bash', '-c', renew], null)
+      await service('drill-stay-on', ['bash', '-c', renew], null)
       for (let i = 0; i < 20; i++) {
         await pause(500)
         if (((await call('GET', '/keep-awake')) as { keep_awake_until_ms: number | null }).keep_awake_until_ms) return null
@@ -101,15 +98,13 @@ function spriteWays(handle: SandboxHandle): Ways {
     },
     reachLimit: async () => {},
     letSleep,
-    async tidy(names) {
+    async tidy() {
       await letSleep()
+      const [services, automations] = await Promise.all([list('services'), list('automations')])
       // 接网址的服务只能换不能删，换成一个什么也不做的，把端口让出来
-      const { data } = (await call('GET', '/services')) as { data: Record<string, unknown> }
-      if (data.http) await service('http', ['sleep', 'infinity'], PORT)
-      for (const name of names) {
-        await drop(`/automations/${name}`)
-        await drop(`/services/${name}`)
-      }
+      if (services.http) await service('http', ['sleep', 'infinity'], PORT)
+      for (const name of Object.keys(services)) if (name.startsWith('drill-')) await drop(`/services/${name}`)
+      for (const { name } of automations) if (name.startsWith('drill-')) await drop(`/automations/${name}`)
     },
   }
 }
@@ -172,7 +167,6 @@ export async function openBox(
   let handle: SandboxHandle
   let ways: Ways
   let asleep = true
-  const names = new Set<string>()
   const wake = async (stop?: AbortSignal) => {
     handle = await machines.open(threadId, provider, stop)
     ways = WAYS[provider](handle)
@@ -186,7 +180,7 @@ export async function openBox(
   }
   const tidy = async () => {
     if (asleep) await wake()
-    await ways.tidy([...names])
+    await ways.tidy()
   }
   const slept = async (what: string) => {
     for (let i = 0; i < 75; i++) {
@@ -229,14 +223,8 @@ export async function openBox(
     wait: (seconds: number) => pause(seconds * 1000, signal),
     url: async () => (await address()).url,
     /** 网页服务要写端口 */
-    service(name: string, argv: Array<string>, port: number | null = null) {
-      names.add(name)
-      return ways.service(name, argv, port)
-    },
-    everyMinute(name: string, argv: Array<string>) {
-      names.add(name)
-      return ways.everyMinute(name, argv)
-    },
+    service: (name: string, argv: Array<string>, port: number | null = null) => ways.service(name, argv, port),
+    everyMinute: (name: string, argv: Array<string>) => ways.everyMinute(name, argv),
     stayOn: () => ways.stayOn(),
     /** 让连开时间现在就到。有上限的那家会停下 */
     async reachLimit(hours: number | null) {
@@ -282,7 +270,6 @@ export async function openBox(
     },
 
     tidy,
-    name: providerInfo(provider).label,
   }
 }
 

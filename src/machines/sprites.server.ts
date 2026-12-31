@@ -13,11 +13,35 @@
 import { randomUUID } from 'node:crypto'
 import { spritesSandbox } from '@tanstack/ai-sandbox-sprites'
 import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
+import { quote } from './commands.server'
 
 export const SPRITES_ROOT = '/home/sprite/workspace'
 const API = 'https://api.sprites.dev/v1/sprites'
 
-const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`
+/** 发一次请求，正文读完再返回。404 交给调用的人看，别的失败都报错 */
+async function request(
+  apiKey: string,
+  method: string,
+  path: string,
+  { body, seconds = 60, signal }: { body?: object; seconds?: number; signal?: AbortSignal } = {},
+): Promise<{ status: number; text: string }> {
+  const response = await fetch(API + path, {
+    method,
+    headers: {
+      authorization: `Bearer ${apiKey}`,
+      'sprites-api-version': '2026-12-01',
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: signal ?? AbortSignal.timeout(seconds * 1000),
+  })
+  const text = await response.text()
+  if (!response.ok && response.status !== 404)
+    throw new Error(`Sprites 没答应（${response.status}）：${text.slice(0, 200)}`)
+  return { status: response.status, text }
+}
+
+const at = (name: string) => `/${encodeURIComponent(name)}`
 
 function adapt(handle: SandboxHandle): SandboxHandle {
   const real = (path: string) => path.replace(/^\/workspace(?=\/|$)/, SPRITES_ROOT)
@@ -73,65 +97,33 @@ export function sprites(apiKey: string): SandboxProvider {
     create: async (input) =>
       adapt(await official.create({ ...input, id: `tslab-${input.id ?? 'lab'}-${randomUUID().slice(0, 6)}` })),
     resume: async (input) => {
-      const response = await fetch(`${API}/${encodeURIComponent(input.id)}`, {
-        headers: { authorization: `Bearer ${apiKey}` },
-        signal: input.signal ?? AbortSignal.timeout(30_000),
-      })
-      await response.body?.cancel()
-      if (response.status === 404) return null
-      if (!response.ok) throw new Error(`Sprites 查不到机器的情况（${response.status}）`)
+      const options = input.signal ? { signal: input.signal } : { seconds: 30 }
+      if ((await request(apiKey, 'GET', at(input.id), options)).status === 404) return null
       const handle = await official.resume(input)
       return handle && adapt(handle)
     },
   }
 }
 
-/** 官方包没有的接口（服务、定时、配置）直接调。path 接在 /v1/sprites 后面 */
+/** 官方包没有的接口（服务、定时、配置）直接调。path 接在 /v1/sprites 后面。没有这一项返回 null */
 export async function spriteApi(apiKey: string, method: string, path: string, body?: object): Promise<unknown> {
-  const response = await fetch(API + path, {
-    method,
-    headers: {
-      authorization: `Bearer ${apiKey}`,
-      'content-type': 'application/json',
-      'sprites-api-version': '2026-12-01',
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(60_000),
-  })
-  const text = await response.text()
-  if (!response.ok) throw new Error(`Sprites 没答应（${response.status}）：${text.slice(0, 200)}`)
-  return text ? JSON.parse(text) : null
+  const { status, text } = await request(apiKey, method, path, body ? { body } : {})
+  return status === 404 || !text ? null : JSON.parse(text)
 }
 
 /** 只看状态，不会叫醒它 */
 export async function spriteAwake(apiKey: string, name: string): Promise<boolean> {
-  const response = await fetch(`${API}/${encodeURIComponent(name)}`, {
-    headers: { authorization: `Bearer ${apiKey}` },
-    signal: AbortSignal.timeout(10_000),
-  })
-  if (response.status === 404) return false
-  if (!response.ok) throw new Error(`Sprites 查不到机器的情况（${response.status}）`)
-  const { status } = (await response.json()) as { status?: string }
-  return !['suspended', 'cold', 'warm', 'stopped'].includes(status ?? '')
+  const { status, text } = await request(apiKey, 'GET', at(name), { seconds: 10 })
+  if (status === 404) return false
+  const sprite = JSON.parse(text) as { status?: string }
+  return !['suspended', 'cold', 'warm', 'stopped'].includes(sprite.status ?? '')
 }
 
 /** 存档号是 `<机器名>#v3`。恢复会重启机器，存档之后的改动都没了。 */
 export async function restoreSprite(apiKey: string, snapshotId: string): Promise<void> {
   const [name, id] = snapshotId.split('#')
-  const response = await fetch(`${API}/${encodeURIComponent(name!)}/restore`, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${apiKey}`,
-      'content-type': 'application/json',
-      'sprites-api-version': '2026-12-01',
-    },
-    body: JSON.stringify({ id }),
-    signal: AbortSignal.timeout(300_000),
-  })
-  const text = await response.text()
-  if (!response.ok) throw new Error(`Sprites 恢复失败（${response.status}）：${text.slice(0, 200)}`)
+  const { text } = await request(apiKey, 'POST', `${at(name!)}/restore`, { body: { id }, seconds: 300 })
   // 开始之后才失败的话，状态码仍是 200，结果写在流的最后几行里
-  const events = text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as { type: string })
-  if (!events.some(({ type }) => type === 'restore'))
+  if (!text.split('\n').filter(Boolean).some((line) => JSON.parse(line).type === 'restore'))
     throw new Error(`Sprites 恢复没有完成：${text.slice(-200)}`)
 }

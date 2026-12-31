@@ -247,8 +247,16 @@ export const readFile = createServerFn()
   .handler(({ data }) => filesOf(data.threadId).read(data.path))
 
 export const writeFile = createServerFn({ method: 'POST' })
-  .validator(filePath.extend({ content: z.string().max(512 * 1024) }))
-  .handler(({ data }) => filesOf(data.threadId).write(data.path, data.content))
+  .validator(filePath.extend({ content: z.string().max(512 * 1024), base: z.string().optional() }))
+  .handler(({ data: { threadId: id, path, content, base } }) => {
+    const files = filesOf(id)
+    if (base === undefined) return files.write(path, content)
+    // base 是打开编辑时的内容。变过就不能拿旧稿盖掉它
+    return files.edit(path, (now) => {
+      if (now !== base) throw new Error('这个文件在别处已经改过。把你的改动复制走，重新打开再改')
+      return content
+    })
+  })
 
 export const makeDirectory = createServerFn({ method: 'POST' })
   .validator(filePath)
