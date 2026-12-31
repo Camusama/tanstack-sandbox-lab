@@ -37,6 +37,8 @@ export async function listSkills(source: SkillSource = skills): Promise<Array<Sk
           if (!scripts.length) return ''
           const { label, missing } = providerInfo(provider)
           if (missing) return missing
+          if (needsModel(metadata) && provider === 'archil')
+            return 'Archil 免费档不能替机器补上大模型的钥匙，这个 skill 用 E2B 或 Sprites 跑'
           return needsModel(metadata) && !hasModelKey(provider)
             ? `${label} 那边还没存大模型的钥匙，跑一次 pnpm model-key`
             : ''

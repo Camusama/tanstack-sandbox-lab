@@ -146,7 +146,8 @@ function e2bWays(handle: SandboxHandle): Ways {
   }
 }
 
-const WAYS: Record<ProviderId, (handle: SandboxHandle) => Ways> = { sprites: spriteWays, e2b: e2bWays }
+/** 只比有自己机器的两家，对比任务不会在 Archil 上跑 */
+const WAYS: Partial<Record<ProviderId, (handle: SandboxHandle) => Ways>> = { sprites: spriteWays, e2b: e2bWays }
 
 export interface Reply {
   status: number
@@ -169,7 +170,7 @@ export async function openBox(
   let asleep = true
   const wake = async (stop?: AbortSignal) => {
     handle = await machines.open(threadId, provider, stop)
-    ways = WAYS[provider](handle)
+    ways = WAYS[provider]!(handle)
     await ways.hold()
     asleep = false
   }

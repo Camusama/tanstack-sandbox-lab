@@ -2,6 +2,7 @@
 
 一个网页，左边是对话，右边是一台真的 Linux 机器。你说要做什么，agent 在机器上写文件、跑命令、
 起网页服务。机器可以在 **E2B 和 Sprites** 之间随时切换，新对话默认用 E2B。
+还可以选 **Archil**：它的盘就是家目录，机器随时可换，登录过的、装过的都在。盘和另外两家不通，所以要在对话开始前选。
 
 全站用 TanStack：Start、Router、Query，agent 和沙箱都走
 [TanStack AI](https://tanstack.com/ai/latest/docs/sandbox/providers)。

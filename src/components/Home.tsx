@@ -10,6 +10,20 @@ import { Code, InfoButton, Source } from './InfoButton'
 import { Button, ErrorNote } from './ui'
 import { clock, EventLog, size } from './Work'
 
+/** 从 archil.server.ts 和 archil-disk.server.ts 里摘出来的，同上 */
+const ARCHIL = `import { Archil } from 'disk'
+const client = new Archil({ apiKey, region: 'aws-us-east-1' })
+
+// 开一台机器，开机时就带着这块盘。queueMs：同一时间只有一台能写
+const machine = await client.sandboxes.create({
+  mounts: [{ disk: '<盘>', subdirectory: '<文件夹>', path: '${HOME_DIR}', queueMs: 30_000 }],
+})
+await machine.exec('claude --version')
+
+// 扔掉机器，盘不动。下次再 create 一台，挂的还是它
+await machine.stop()
+await machine.delete()`
+
 /** 从 disk.ts、computer.server.ts 和 r2-disk.server.ts 里摘出来的，去掉了出错处理。改了那边要一起改这里 */
 const API = `// 接口照 Archil：先有盘，再挂到机器的一个目录
 const { id } = await disks.create({ name: 'home' })
@@ -28,8 +42,26 @@ kill -STOP <正在用家目录的程序>
 restic backup ${HOME_DIR}
 kill -CONT <正在用家目录的程序>`
 
-function HomeInfo({ disk }: { disk: string | undefined }) {
+function HomeInfo({ disk, archil }: { disk: string | undefined; archil: boolean }) {
   const store = useQuery(storeQuery).data
+  if (archil)
+    return (
+      <InfoButton label="家目录存在哪" title="家目录">
+        <section className="space-y-1">
+          <h3 className="font-medium">在哪</h3>
+          <p>
+            在你的 Archil 盘 <span className="font-mono text-xs break-all">{disk}</span> 的 tanstack-sandbox-lab/home
+            文件夹里，机器只是临时借来的。
+          </p>
+        </section>
+        <section className="space-y-2">
+          <h3 className="font-medium">
+            后端怎么挂 <Source>src/machines/archil.server.ts</Source>
+          </h3>
+          <Code>{ARCHIL}</Code>
+        </section>
+      </InfoButton>
+    )
   return (
     <InfoButton label="家目录存在哪" title="家目录">
       <section className="space-y-1">
@@ -74,6 +106,7 @@ export function HomeSection({
   onChange: () => void
 }) {
   const work = useQuery(workQuery(thread.id)).data
+  const archil = thread.provider === 'archil'
   const [asking, setAsking] = useState(false)
   const cut = useMutation({
     mutationFn: async (id: string) => {
@@ -90,7 +123,7 @@ export function HomeSection({
   return (
     <section className="space-y-3 p-4">
       <h2 className="flex items-center gap-1 font-medium">
-        家目录 <HomeInfo disk={work?.disk} />
+        家目录 <HomeInfo disk={work?.disk} archil={archil} />
       </h2>
       <div className="space-y-1 text-[13px]">
         <div className="flex items-start gap-2.5 rounded-md border border-line px-3 py-2">
@@ -100,7 +133,9 @@ export function HomeSection({
               <code className="font-mono">{HOME_DIR}</code>，这才是电脑本身
             </p>
             <p className="text-xs text-muted">
-              {save
+              {archil
+                ? `Archil 的盘 ${work?.disk ?? ''}`
+                : save
                 ? `${save.count} 个文件，${size(save.size)}，${clock(save.at)} 存进 R2`
                 : '还是空的'}
             </p>
@@ -108,7 +143,11 @@ export function HomeSection({
         </div>
         <p className="flex items-center gap-2.5 px-3 text-xs text-muted">
           <ArrowDownUp size={14} aria-hidden className="shrink-0" />
-          <span>命令跑完就存，长命令一分钟左右存一次；换机器时接回来</span>
+          <span>
+            {archil
+              ? '一直挂着，写进去约一秒就存好；换机器时挂上同一块'
+              : '命令跑完就存，长命令一分钟左右存一次；换机器时接回来'}
+          </span>
         </p>
         <div className="flex items-start gap-2.5 rounded-md border border-line px-3 py-2">
           <Server size={16} aria-hidden className="mt-0.5 shrink-0 text-muted" />
@@ -121,7 +160,7 @@ export function HomeSection({
         </div>
       </div>
       <p className="text-xs text-muted">
-        睡着 {COMPUTER_IDLE_HOURS} 小时没人用，会存好家目录、扔掉机器。
+        睡着 {COMPUTER_IDLE_HOURS} 小时没人用，{archil ? '就扔掉机器，家目录还在盘上' : '会存好家目录、扔掉机器'}。
       </p>
       {sandboxId &&
         (gone ? (
@@ -130,7 +169,7 @@ export function HomeSection({
           </Button>
         ) : asking ? (
           <div className="space-y-2 text-[13px]">
-            <p>立刻关掉这台机器，不存。上次存完以后的改动会没有。共用这台电脑的对话都会断一下。</p>
+            <p>立刻关掉这台机器，不存。{archil ? '最后一两秒写的' : '上次存完以后的改动'}可能会没有。共用这台电脑的对话都会断一下。</p>
             <div className="flex gap-2">
               <Button look="danger" onClick={() => cut.mutate(sandboxId)} disabled={cut.isPending}>
                 {cut.isPending ? '正在断开…' : '断开'}

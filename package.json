@@ -11,6 +11,7 @@
     "model-key": "node --env-file=.env --import tsx scripts/store-model-key.ts",
     "live": "node --env-file=.env --import tsx scripts/live-check.ts",
     "live-drill": "node --env-file=.env --import tsx scripts/live-drill.ts",
+    "live-archil": "node --env-file=.env --import tsx scripts/live-archil.ts",
     "live-computer": "node --env-file=.env --import tsx scripts/live-computer.ts"
   },
   "engines": {
@@ -30,6 +31,7 @@
     "@tanstack/react-router": "^1.172.1",
     "@tanstack/react-start": "^1.170.3",
     "aws4fetch": "^1.0.20",
+    "disk": "1.22.0",
     "e2b": "2.68.0",
     "htmlparser2": "^12.0.0",
     "lucide-react": "^1.96.0",

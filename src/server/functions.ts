@@ -2,15 +2,14 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
-import { APPROVAL_MODES, COMPARE, PROVIDER_IDS, STORE_FILES, WATCH_MINUTES, WORKSPACE } from '../lib/types'
-import type { StoreState, WorkState } from '../lib/types'
+import { APPROVAL_MODES, COMPARE, PROVIDER_IDS, R2_PROVIDERS, STORE_FILES, WATCH_MINUTES, WORKSPACE } from '../lib/types'
+import type { ProviderId, StoreState, WorkState } from '../lib/types'
 import { listSkills, readSkillFile, SKILLS_FOLDER } from '../agent/skills.server'
 import { runCommand } from '../machines/commands.server'
-import { COMPUTER } from '../machines/computer.server'
 import { describeRecovery, MachineLost, workspaceFiles } from '../machines/machines.server'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { providerInfo } from '../machines/providers.server'
-import { lab, machineOf, requireIdle, requireMachineIdle, requireThread } from './lab.server'
+import { computerOf, lab, machineOf, requireIdle, requireMachineIdle, requireThread, sharing } from './lab.server'
 
 const threadId = z.object({ threadId: z.string() })
 const filePath = threadId.extend({ path: z.string().max(1000) })
@@ -72,19 +71,18 @@ export const getSkillFile = createServerFn()
 export const createThread = createServerFn({ method: 'POST' })
   .validator(z.object({ provider: z.enum(PROVIDER_IDS).optional(), computer: z.boolean().optional() }))
   .handler(({ data }) => {
-    const { threads, computer } = lab()
-    const ready = PROVIDER_IDS.find((id) => !providerInfo(id).missing) ?? 'e2b'
+    const { threads } = lab()
+    const usable = (id: ProviderId) => !providerInfo(id).missing
+    const ready = R2_PROVIDERS.find(usable) ?? 'e2b'
     if (!data.computer) return threads.create(data.provider ?? ready)
-    // 电脑只有一台，新对话跟着它现在在的那家
-    const now =
-      threads.list().find((thread) => thread.computer)?.provider ??
-      PROVIDER_IDS.find((id) => computer.machines.status(COMPUTER, id).sandboxId)
-    return threads.create(now ?? ready, undefined, null, true)
+    // 「我的电脑」优先用 Archil。没配的话电脑在 E2B 或 Sprites 上，只有一台，新对话跟着它现在在的那家
+    const now = threads.list().find((thread) => thread.computer && thread.provider !== 'archil')?.provider
+    return threads.create(usable('archil') ? 'archil' : (now ?? ready), undefined, null, true)
   })
 
 /** 「两家对比」：每家建一条对话。页面打开它们时各自发出第一句话，开始跑同一个 skill */
 export const createComparison = createServerFn({ method: 'POST' }).handler(() => {
-  const infos = PROVIDER_IDS.map(providerInfo)
+  const infos = R2_PROVIDERS.map(providerInfo)
   const lacking = infos.find(({ missing }) => missing)
   if (lacking) throw new Error(`两家都能用才能比。${lacking.label}：${lacking.missing}`)
   const pairId = randomUUID()
@@ -126,7 +124,8 @@ export const getStore = createServerFn().handler(async (): Promise<StoreState> =
 export const getWork = createServerFn()
   .validator(threadId)
   .handler(async ({ data }): Promise<WorkState> => {
-    if (requireThread(data.threadId).computer) return lab().computer.state()
+    const thread = requireThread(data.threadId)
+    if (thread.computer) return computerOf(thread.provider).state()
     const { work } = lab()
     return {
       save: await work.latest(data.threadId),
@@ -192,12 +191,19 @@ export const switchProvider = createServerFn({ method: 'POST' })
     const { missing, label } = providerInfo(data.provider)
     if (missing) throw new Error(`${label} 用不了：${missing}`)
     const thread = requireThread(data.threadId)
+    if ((thread.provider === 'archil') !== (data.provider === 'archil')) {
+      // Archil 的文件在它自己的盘上，另外两家的在 R2。聊到一半换过去，前面说的文件就都不见了
+      if ((await lab().persistence.stores.messages!.loadThread(thread.id)).length)
+        throw new Error('Archil 和另外两家的文件不在一处，这条对话已经开始了就不能换。新建一条再选')
+      return lab().threads.update(thread.id, { provider: data.provider })
+    }
     await requireMachineIdle(thread)
     if (!thread.computer) return lab().threads.update(thread.id, { provider: data.provider })
     // 家目录同一时间只能挂在一台上：先从现在这家存好、卸下来，共用它的对话一起换过去
-    const { threads, computer } = lab()
-    if (thread.provider !== data.provider) await computer.machines.retire(COMPUTER, thread.provider)
-    for (const { id } of threads.list().filter((item) => item.computer)) threads.update(id, { provider: data.provider })
+    const { threads } = lab()
+    const { machines, key } = machineOf(thread)
+    if (thread.provider !== data.provider) await machines.retire(key, thread.provider)
+    for (const { id } of sharing(thread)) threads.update(id, { provider: data.provider })
     return threads.get(thread.id)
   })
 

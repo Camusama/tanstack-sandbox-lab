@@ -19,7 +19,7 @@ export const Route = createFileRoute('/')({
   component: Workbench,
 })
 
-const LABELS = { e2b: 'E2B', sprites: 'Sprites' }
+const LABELS = { archil: 'Archil', e2b: 'E2B', sprites: 'Sprites' }
 
 const VIEWS = [
   { id: 'rail', label: '对话列表' },

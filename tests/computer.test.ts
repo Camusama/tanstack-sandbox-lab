@@ -5,9 +5,11 @@ import type { Disk, DiskClient } from '../src/disks/disk'
 import { r2Disks } from '../src/disks/r2-disk.server'
 import { HOME_DIR } from '../src/lib/types'
 import type { ProviderId, Thread } from '../src/lib/types'
-import { COMPUTER, computerService } from '../src/machines/computer.server'
+import { ARCHIL_COMPUTER, COMPUTER, computerService } from '../src/machines/computer.server'
+import { describeRecovery } from '../src/machines/machines.server'
 import { workspacePath } from '../src/machines/paths'
 import { openDatabase } from '../src/store/db.server'
+import { threadStore } from '../src/store/threads.server'
 import { workStore } from '../src/store/work-store.server'
 import { watchService } from '../src/watches/watches.server'
 import { memoryBucket } from './memory-bucket'
@@ -76,7 +78,7 @@ const disks: DiskClient = {
   },
 }
 const service = (db = openDatabase(':memory:'), work = workStore(db, memoryBucket())) =>
-  computerService(db, work, disks, { attach: async () => {} }, open, { awake: async (id) => awake.has(id) })
+  computerService(db, work, disks, { attach: async () => {} }, { open, control: { awake: async (id) => awake.has(id) } })
 
 test('几条对话共用一台机器，家目录只挂一次', async () => {
   const { machines } = service()
@@ -176,4 +178,36 @@ test('R2 的盘：查不清挂没挂上就报错，不去清空家目录；还�
   expect(commands).toHaveLength(1)
   await expect(client.disks.delete(id)).rejects.toThrow('还挂着')
   expect(await client.disks.get(id)).not.toHaveProperty('token')
+})
+
+test('一直在盘上的家目录：不隔一阵存，睡久了照样扔；换机器说的是「在盘上」', async () => {
+  const db = openDatabase(':memory:')
+  let syncs = 0
+  const live: DiskClient = { ...disks, live: true, sync: async () => (syncs++, false) }
+  const { machines, tend, state } = computerService(db, workStore(db, memoryBucket()), live, { attach: async () => {} }, {
+    key: ARCHIL_COMPUTER,
+    open,
+    control: { awake: async (id) => awake.has(id) },
+  })
+  const { id } = await machines.open(ARCHIL_COMPUTER, 'archil')
+  awake.add(id)
+  await tend()
+  expect(syncs).toBe(0)
+  expect(await state()).toMatchObject({ save: null, disk: 'dsk-1' })
+
+  disk!.syncedAt = Date.now()
+  disk!.mountedOn = null
+  alive.delete(id)
+  awake.clear()
+  const { recovery } = await machines.prepare(ARCHIL_COMPUTER, 'archil')
+  expect(describeRecovery(recovery!, true)).toContain('一直在盘上')
+  await tend(Date.now() + 5 * 3600_000)
+  expect(machines.status(ARCHIL_COMPUTER, 'archil').sandboxId).toBeNull()
+})
+
+test('Archil 上的对话总是「我的电脑」；换到别家就按原来建的算', () => {
+  const threads = threadStore(openDatabase(':memory:'))
+  const { id, computer } = threads.create('archil')
+  expect(computer).toBe(true)
+  expect(threads.update(id, { provider: 'e2b' })!.computer).toBe(false)
 })

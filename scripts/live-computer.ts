@@ -13,6 +13,7 @@ import { openDatabase } from '../src/store/db.server'
 import { fixedStore } from '../src/store/fixed-store.server'
 import { r2Bucket, r2Config, r2Endpoint, shortKey } from '../src/store/r2.server'
 import { workStore } from '../src/store/work-store.server'
+import { CHECK, CHECK_AFTER_CRASH, commits, expect, SETUP, step, WRITER } from './home-check'
 
 const db = openDatabase(':memory:')
 const config = { ...r2Config(), prefix: `test-${randomUUID()}/` }
@@ -22,20 +23,6 @@ const work = workStore(db, bucket)
 const computer = computerService(db, work, disks, machineMounts(config, fixedStore(bucket), { workspace: false }))
 const { machines } = computer
 
-const expect = (ok: unknown, message: string) => {
-  if (!ok) throw new Error(message)
-}
-async function step<T>(name: string, task: () => Promise<T>): Promise<T> {
-  const started = Date.now()
-  try {
-    const value = await task()
-    console.log(`✓ ${name}（${((Date.now() - started) / 1000).toFixed(1)} 秒）${typeof value === 'string' ? `\n    ${value}` : ''}`)
-    return value
-  } catch (error) {
-    console.log(`✗ ${name}`)
-    throw error
-  }
-}
 /** 和页面、agent 走同一条路跑一条命令，失败就报错 */
 async function sh(provider: ProviderId, command: string, timeoutS = 300) {
   const handle = await machines.open(COMPUTER, provider)
@@ -55,52 +42,16 @@ const savedAfter = async (at: number) => {
 }
 const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(0)} MB`
 
-/** 每换一次机器都核对这些 */
-const CHECK = `set -e
-[ "$HOME" = ${HOME_DIR} ] && [ "$PWD" = ${HOME_DIR} ]
-[ "$(getent passwd "$(id -un)" | cut -d: -f6)" = ${HOME_DIR} ]
-[ "$(stat -c '%a %U' .ssh/id_test)" = "600 $(id -un)" ]
-[ "$(cat .config/app/login.json)" = '{"user":"demo"}' ]
-[ "$(git config --global credential.helper)" = store ]
-[ -L link ] && [ "$(readlink link)" = proj/a.txt ]
-[ -x .local/bin/hi ] && [ "$(hi)" = hi ]
-git -C proj fsck --strict --no-progress
-[ -z "$(git -C proj status --porcelain)" ]
-python3 - <<'PY'
-import sqlite3
-c = sqlite3.connect('app.db')
-assert c.execute('pragma integrity_check').fetchone()[0] == 'ok'
-print(c.execute('select count(*), max(n) from t').fetchone())
-PY`
-
 try {
   await step('E2B 开机，挂上空的家目录', async () => void (await machines.open(COMPUTER, 'e2b')))
   await step('放进登录状态、仓库、数据库、命令', () =>
-    sh('e2b', `set -e
-mkdir -p .ssh .config/app proj; chmod 700 .ssh; echo 假钥匙 > .ssh/id_test; chmod 600 .ssh/id_test
-printf '{"user":"demo"}' > .config/app/login.json
-git config --global credential.helper store; git config --global user.name t; git config --global user.email t@example.com
-cd proj; git init -q -b main; echo 1 > a.txt; git add .; git commit -qm 1; cd ..; ln -s proj/a.txt link
-printf '#!/bin/sh\\necho hi\\n' > .local/bin/hi; chmod +x .local/bin/hi
-python3 -c "import sqlite3; c=sqlite3.connect('app.db'); c.execute('pragma journal_mode=wal'); c.execute('create table t(n integer)'); c.commit()"
-printf 'cd ~/proj && setsid nohup python3 -m http.server 8090 >/dev/null 2>&1 &\\n' > startup.sh
-echo 好了`))
+    sh('e2b', SETUP))
   await step('核对', () => sh('e2b', CHECK))
 
   await step('后台一直写 SQLite、两条对话同时提交代码，一边存', async () => {
-    // 不停写：n 和 m 总在同一个事务里，存到一半就会对不上
-    await sh('e2b', `cat > .writer.py <<'PY'
-import sqlite3, time
-c = sqlite3.connect('/home/me/app.db', timeout=30)
-c.execute('create table if not exists m(n integer)'); n = 0
-while True:
-    n += 1
-    with c: c.execute('insert into t values(?)', (n,)); c.execute('insert into m values(?)', (n,))
-    time.sleep(0.005)
-PY
-setsid nohup python3 .writer.py >/dev/null 2>&1 & sleep 1`)
+    await sh('e2b', WRITER)
     const one = (name: string) =>
-      sh('e2b', `set -e; cd ~/proj; git worktree add -q ../wt-${name} -b ${name}; cd ../wt-${name}; for i in $(seq 40); do echo $i > ${name}-$i; git add .; git commit -qm $i; sleep 0.2; done`)
+      sh('e2b', commits(name))
     const at = Date.now()
     await Promise.all([one('x'), one('y')])
     await savedAfter(at)
@@ -117,9 +68,7 @@ setsid nohup python3 .writer.py >/dev/null 2>&1 & sleep 1`)
     expect(recovery?.lost && machines.status(COMPUTER, 'e2b').sandboxId !== before, '没有换机器')
   })
   await step('核对，写到一半被拍下的库也是完整的', () =>
-    sh('e2b', `${CHECK}
-python3 -c "import sqlite3; c=sqlite3.connect('app.db'); a=c.execute('select count(*) from t').fetchone(); b=c.execute('select count(*) from m').fetchone(); assert a==b and a[0]>100, (a,b)"
-sleep 2; curl -sf http://127.0.0.1:8090/a.txt >/dev/null && echo 'startup.sh 起的服务也回来了'`))
+    sh('e2b', CHECK_AFTER_CRASH))
 
   await step('装 VS Code（code-server）进家目录', async () => {
     const started = Date.now()

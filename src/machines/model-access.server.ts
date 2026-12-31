@@ -28,7 +28,7 @@ export function rememberModelKey(provider: ProviderId) {
   writeFileSync(record, JSON.stringify([...new Set([...stored(), provider])]))
 }
 
-const CONNECT: Record<ProviderId, (handle: SandboxHandle) => Promise<Record<string, string>>> = {
+const CONNECT: Partial<Record<ProviderId, (handle: SandboxHandle) => Promise<Record<string, string>>>> = {
   /** 发往 DeepSeek 的 HTTPS 请求离开沙箱时，由 E2B 的代理换上真的 Authorization */
   async e2b(handle) {
     const transform = { headers: { Authorization: `Bearer ${Secret.fill(MODEL_KEY_NAME)}` } }
@@ -60,8 +60,10 @@ const CONNECT: Record<ProviderId, (handle: SandboxHandle) => Promise<Record<stri
 
 /** 接通之后给脚本的环境变量，用的是 OpenAI 兼容接口通用的名字 */
 export async function modelEnv(provider: ProviderId, handle: SandboxHandle): Promise<Record<string, string>> {
+  const connect = CONNECT[provider]
+  if (!connect) throw new Error('这一家的机器还不能调大模型')
   return {
-    ...(await CONNECT[provider](handle)),
+    ...(await connect(handle)),
     OPENAI_API_KEY: 'added-outside-the-sandbox',
     OPENAI_MODEL: process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-flash',
   }

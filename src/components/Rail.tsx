@@ -39,7 +39,7 @@ export function Rail({
           onClick={() => onCreate(true)}
           disabled={creating}
           className="w-full justify-center"
-          title="建一条用「我的电脑」的对话：和别的这类对话共用一台机器和一个家目录，登录过的、装过的都在"
+          title="建一条用「我的电脑」的对话：和别的这类对话共用一台机器和一个家目录，登录过的、装过的都在。配好了 Archil 就用它"
         >
           <Monitor size={14} aria-hidden /> 在我的电脑上开对话
         </Button>

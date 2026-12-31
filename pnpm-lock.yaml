@@ -47,6 +47,9 @@ importers:
       aws4fetch:
         specifier: ^1.0.20
         version: 1.0.20
+      disk:
+        specifier: 1.22.0
+        version: 1.22.0(zod@4.6.7)
       e2b:
         specifier: 2.68.0
         version: 2.68.0
@@ -118,6 +121,22 @@ packages:
     peerDependenciesMeta:
       zod:
         optional: true
+
+  '@archildata/api-types@0.0.127':
+    resolution: {integrity: sha512-i2jcrvbep0NRD6ITUgk1mfsaetjMoftToBxlyhR8VJQN3TtsyqwL/pe7IkzpflnDei+kJy76RPONcmBtIDS+IQ==}
+    peerDependencies:
+      '@bufbuild/protobuf': ^2.16.0
+    peerDependenciesMeta:
+      '@bufbuild/protobuf':
+        optional: true
+
+  '@archildata/core@0.1.0':
+    resolution: {integrity: sha512-9EpNl38MGecyCWwXW4DIu8pYdsF3nQBqA8cVPt2AI9vVdAS9I2zSeI98UkVSmFdIGr1wqTJUBj5pFbxXeZRaww==}
+    engines: {node: '>= 18'}
+
+  '@archildata/git@0.1.0':
+    resolution: {integrity: sha512-buoYrpnjIeqbCpc3qQWvLvkF9icVoVIWkZ0wMrj2FHCqL/JuInZPzo8wZ2eqkj+JEzsk3A9sVigbUOIOIpYSrA==}
+    engines: {node: '>= 20'}
 
   '@babel/code-frame@7.29.20':
     resolution: {integrity: sha512-ftjFDL2cqMzvvK/x59SijatQjZM4E3T3bPdE7SyLerjEKvoVwQ6KZHGNqadPM75GWCIWNf6oH5HhF+0zP1bVIA==}
@@ -1191,6 +1210,16 @@ packages:
     resolution: {integrity: sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw==}
     engines: {node: '>=0.3.1'}
 
+  disk@1.22.0:
+    resolution: {integrity: sha512-qQru5vWkSXj7InZmkkw1nbu7F7eNG5cmggXHYFYwrJdn52bltQ3ZY/BfZVBVbrYDc2NV8ykhyFCMxMDz9o0wPQ==}
+    engines: {node: '>= 22.19.0'}
+    hasBin: true
+    peerDependencies:
+      zod: ^4.4.3
+    peerDependenciesMeta:
+      zod:
+        optional: true
+
   dom-serializer@3.2.0:
     resolution: {integrity: sha512-qSwy2wBIDAEcElArdIvo2TIarfWJuyKrtmNFPQ43l3ADeEdvXxTcmjFKb+Xw+1ryolATMQLCsecVnypTnFeHKg==}
     engines: {node: '>=20.19.0'}
@@ -2038,6 +2067,16 @@ snapshots:
   '@ag-ui/core@1.0.0(zod@4.6.7)':
     optionalDependencies:
       zod: 4.6.7
+
+  '@archildata/api-types@0.0.127(@bufbuild/protobuf@2.17.0)':
+    optionalDependencies:
+      '@bufbuild/protobuf': 2.17.0
+
+  '@archildata/core@0.1.0': {}
+
+  '@archildata/git@0.1.0':
+    dependencies:
+      '@archildata/core': 0.1.0
 
   '@babel/code-frame@7.29.20':
     dependencies:
@@ -2964,6 +3003,16 @@ snapshots:
       dequal: 2.0.3
 
   diff@9.0.0: {}
+
+  disk@1.22.0(zod@4.6.7):
+    dependencies:
+      '@archildata/api-types': 0.0.127(@bufbuild/protobuf@2.17.0)
+      '@archildata/core': 0.1.0
+      '@archildata/git': 0.1.0
+      '@bufbuild/protobuf': 2.17.0
+      undici: 8.14.1
+    optionalDependencies:
+      zod: 4.6.7
 
   dom-serializer@3.2.0:
     dependencies:

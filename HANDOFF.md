@@ -7,7 +7,7 @@
 
 ## 在做什么
 
-一个全部用 TanStack 搭的网页工作台：一条对话配一台沙箱机器，可以在 E2B 和 Sprites 之间切换，默认 E2B。
+一个全部用 TanStack 搭的网页工作台：一条对话配一台沙箱机器，可以在 E2B 和 Sprites 之间切换，默认 E2B；也可以选 Archil（家目录在它的盘上）。
 业务上要体现**存算分离**，固定存储在机器外面，有两个用处：
 人设和记忆在页面上编辑、沙箱只能读；任务做出来的文件写在挂载的盘上，机器断了换一台接着做。
 功能组织参考 [hatch-os-lab](https://github.com/Camusama/hatch-os-lab)，不做它的 OS 部分。
@@ -37,8 +37,9 @@
   只学思路，沙箱还是 Sprites 和 E2B，没有换成 Modal。
 - E2B 放左边、是默认（2026-12-31）。Sprites 不删，主人还没决定要不要长期留。
 - 要用 skill 体现两家的差别：例子从 7×24 小时个人助手（Meta 的 Muse 那类）的常见任务里选，不要奇怪的；一跑起来就当场弄断，不用等 24 小时。
-- **「我的电脑」**（2026-12-31）：家目录才是系统本身，机器是无状态的消耗品，几条对话共用。尽量简单，存储接口和 Archil 对齐，
-  以后换成 Archil 只换实现。现在没接 Archil：主人没有注册，也没有同意付费（从外面的机器挂盘要付费版）。
+- **「我的电脑」**（2026-12-31）：家目录才是系统本身，机器是无状态的消耗品，几条对话共用。尽量简单，存储接口和 Archil 对齐。
+- **接 Archil**（2026-12-31）：放在 E2B 左边，沙箱和家目录盘都用它的，E2B 和 Sprites 保留。用的是免费档，主人没有同意付费。
+- **下一步**（2026-12-31 定的）：在 E2B 上用 JuiceFS 加 R2 复刻同一套，重点是家目录的挂载。要新注册、付费或开公网地址的办法先问主人。
 - 跟主人用中文沟通。
 
 ## 现在到哪一步
@@ -64,6 +65,8 @@
 - 两家对比（2026-12-31）：命令行和页面真模型都跑完整场，中途刷新、停下也试过，结论见「两家到底差在哪」。
 
 - 我的电脑（2026-12-31）：`pnpm live-computer` 整套通过，页面上用真模型也走过一遍，细节见「我的电脑」。
+
+- Archil（2026-12-31）：`pnpm live-archil` 整套通过，页面上用真模型也走过一遍，细节见「Archil」。
 
 没验证的：
 
@@ -99,7 +102,9 @@ src/machines/sprites.server.ts    官方 Sprites 包的补丁，见下
 src/machines/preview-proxy.server.ts  预览转发
 src/drills/                       对比任务：能对这条对话的机器做的动作、按步骤跑
 src/disks/disk.ts                 盘的接口，照 Archil
-src/disks/r2-disk.server.ts       盘的实现：本地盘加 restic 存到 R2
+src/disks/r2-disk.server.ts       盘的实现：本地盘加 restic 存到 R2（E2B、Sprites）
+src/disks/archil-disk.server.ts   盘的实现：Archil 的盘，开新机器前把家目录腾出来
+src/machines/archil.server.ts     Archil 的沙箱，接成 SandboxProvider；人设和记忆的副本
 src/machines/computer.server.ts   我的电脑：共用的机器，家目录挂盘，闲了收起来
 src/watches/                      定时检查：取网页、挑出要比的部分、比较、提醒
 src/server/functions.ts           页面能调的全部服务端动作
@@ -122,7 +127,8 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 
 左上角「在我的电脑上开对话」建的对话（`threads.computer`）共用一台机器和一个家目录 `/home/me`；普通对话还是每条一台，没有变。
 
-- **接口**在 `disk.ts`，换成 Archil 就照它另写一个，在 `lab.server.ts` 里换掉 `r2Disks`：
+- 有两个「我的电脑」，家目录互不相通：Archil 上的（配好了就优先用），和 E2B、Sprites 共用的。下面说的存取是后一个，前一个见「Archil」。
+- **接口**在 `disk.ts`，和 Archil 的对应关系：
 
   | 我们的 | Archil |
   | --- | --- |
@@ -144,6 +150,24 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
   电脑自己的「文件」页不列最外层的隐藏文件。每次存取现签短期钥匙，用完就删，不留在机器里。
   但电脑里的 agent 本来就能读家目录，提示词只是要求它别打印、别外传，真正的关口是跑命令前的批准。
 - 没做的：退回某个旧版本（restic 里留着最近 5 份和 14 天每天一份，页面上没有入口）；页面上删掉整个家目录。对比任务会弄断机器，不许在电脑上跑。
+
+## Archil
+
+- 选了 Archil 的对话总是「我的电脑」，几条共用一台机器和一个家目录。盘是主人在控制台建的，编号在 `.env`，
+  我们只用里面的 `tanstack-sandbox-lab/home`，盘上别的东西不碰。
+- 开机时由 Archil 挂到 `/home/me`，独占写（`queueMs`）。写进去约一秒就到盘上，所以 `live: true`，没有隔一阵存一次这回事。
+- 机器没有正常关就没了，写入权会留在盘上，新机器挂不上。`freeHome` 在开新机器前先停掉漏登记的，再收回已经断开的那份，只看我们这个文件夹。
+- 实测：开机约 3 秒，机器删掉到换一台能用约 3 到 4 秒；登录文件和权限、Git worktree、写到一半的 SQLite、npm 全局包、code-server 都在。
+- **免费档**：每月 1 小时机器（1 核 2 GB）、一次最多连开 30 分钟、盘最多 10 GiB，用完停用不扣费。闲 2 分钟就暂停省时间。
+  盘只能在它自己的机器里挂，不能挂到 E2B 或 Sprites 上（要付费版）。
+- **免费档的机器只连得上名单里的网站**：软件源、GitHub 这类、大模型接口。实测 claude.ai、platform.claude.com、x.com 都连不上，
+  所以 Claude Code 只能用 API 钥匙，网页账号登录不了；R2 也连不上。
+- 所以人设和记忆不是挂 R2，而是把原件抄进机器，再只读地绑到 `/store`，每次用机器前按 sha256 核对。同一块盘一台机器里只能挂一次，没法再挂个只读文件夹。
+- 要调大模型的 skill 在 Archil 上不能用：免费档不能在机器外面补钥匙，也不许把钥匙放进去。用 E2B 或 Sprites。
+- 命令一结束，Archil 会杀掉它那一组进程，`setsid … &` 有时来不及脱开，所以 `archil.server.ts` 让每条命令晚 0.1 秒结束。
+- SDK 里一个程序的输出只能有一个读者：先调 `wait()`，`output` 就读不到东西了。
+- 对话有了消息就不能在 Archil 和另外两家之间换，文件不在一处。
+- `pnpm live-archil` 约用 2 分钟机器时间，用自己的 `test-…` 文件夹，跑完删掉。
 
 ## Skill
 

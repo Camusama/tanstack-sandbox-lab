@@ -1,6 +1,8 @@
 /** 前后端共用的形状。这里不放任何服务器代码。 */
-export const PROVIDER_IDS = ['e2b', 'sprites'] as const
+export const PROVIDER_IDS = ['archil', 'e2b', 'sprites'] as const
 export type ProviderId = (typeof PROVIDER_IDS)[number]
+/** 文件在 R2 里的两家，能互相换。Archil 的文件在它自己的盘上 */
+export const R2_PROVIDERS = ['e2b', 'sprites'] as const satisfies ReadonlyArray<ProviderId>
 
 /** ask：改动和命令先问；auto：直接做 */
 export const APPROVAL_MODES = ['ask', 'auto'] as const
@@ -13,7 +15,7 @@ export interface Thread {
   approval: ApprovalMode
   /** 「两家对比」一起建的两条对话，这个值相同。平时是 null */
   pairId: string | null
-  /** 用「我的电脑」：和别的这类对话共用一台机器和一个家目录。平时是 false，每条对话一台 */
+  /** 用「我的电脑」：和别的这类对话共用一台机器和一个家目录。平时是 false，每条对话一台。Archil 上的都是这种 */
   computer: boolean
   createdAt: number
   updatedAt: number
@@ -155,6 +157,8 @@ export interface WorkSave {
   at: number
   count: number
   size: number
+  /** 一直在盘上的家目录：没有「上次存」，也没去数有多少文件 */
+  live?: boolean
   /** 前 WORK_SHOWN 个 */
   files: Array<{ path: string; size: number }>
 }

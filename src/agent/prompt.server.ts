@@ -12,7 +12,11 @@ export function systemPrompt(thread: Thread, store: Array<StoreFile>): string {
         '非要用 apt 装的软件，和换了机器也要自己起来的服务，写进 ~/startup.sh：每次换到新机器都会在后台跑一遍，日志在 ~/startup.log。要写成重复跑也没事的，服务用 setsid nohup … & 放到后台。',
         '别的对话可能同时在用这台电脑。改同一个代码仓库时，用 git worktree 给自己单独开一份；不要停掉不是你起的程序。Git 没配过名字和邮箱时先问用户用什么，不要自己猜一个填上：提交记录推出去就公开了。',
         '家目录里有用户的登录凭证（比如 ~/.ssh、~/.config、~/.git-credentials）。不要打印它们的内容，不要写进回答，也不要发到别处。',
-        '家目录在命令结束后存到 R2，长命令每隔一分钟左右存一次。机器突然断了，会丢最后这一小段。工具结果里有 interrupted 或 notice 就说明换过机器：先看已经有什么，从断的地方接着做，最后告诉用户断过一次。',
+        `${
+          thread.provider === 'archil'
+            ? '家目录就在 Archil 的盘上，写进去约一秒就存好了。Claude Code、Node、Python、Go、Rust、Docker 系统里已经有。用户现在是免费档，机器只连得上软件源、GitHub 这类代码托管和大模型接口，别的网站连不上，包括 claude.ai 和 X，所以 Claude Code 只能用 API 钥匙，不能用网页账号登录：遇到就直接告诉用户是这个原因，不要反复试。'
+            : '家目录在命令结束后存到 R2，长命令每隔一分钟左右存一次。机器突然断了，会丢最后这一小段。'
+        }工具结果里有 interrupted 或 notice 就说明换过机器：先看已经有什么，从断的地方接着做，最后告诉用户断过一次。`,
       ]
     : [
         `工作区是 /workspace（在机器里的真实位置是 ${providerRoot(thread.provider)}）。命令默认就在工作区里跑，工具里的路径用相对路径。`,

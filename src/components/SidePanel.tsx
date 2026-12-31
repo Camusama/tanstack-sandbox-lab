@@ -38,7 +38,7 @@ export function SidePanel({
   return (
     <>
       <div className="space-y-2 p-3">
-        <div role="radiogroup" aria-label="用哪家的机器" className="grid grid-cols-2 gap-1.5">
+        <div role="radiogroup" aria-label="用哪家的机器" className="grid grid-cols-3 gap-1.5">
           {providers.map((item) => {
             const active = item.id === thread.provider
             return (
@@ -63,7 +63,9 @@ export function SidePanel({
           {thread.computer && change.isPending
             ? '正在存好家目录，再换过去…'
             : provider.missing ||
-              (thread.computer
+              (thread.provider === 'archil'
+                ? '我的电脑：家目录就是 Archil 的盘，机器随时可换，几条对话共用。'
+                : thread.computer
                 ? '我的电脑：几条对话共用。换一家会先存好家目录，共用它的对话一起换过去。'
                 : `${provider.hint}。`)}
         </p>

@@ -1,9 +1,12 @@
-/** 两家沙箱的配置。加一家只改这一个文件和 lib/types.ts 里的 PROVIDER_IDS。 */
+/** 各家沙箱的配置。加一家只改这一个文件和 lib/types.ts 里的 PROVIDER_IDS。 */
 import { e2bSandbox } from '@tanstack/ai-sandbox-e2b'
 import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import { Sandbox as E2B, SandboxNotFoundError } from 'e2b'
 import type { ProviderId, ProviderInfo } from '../lib/types'
 import { R2_ENV } from '../store/r2.server'
+import { archil, archilAwake, archilKeep } from './archil.server'
+import type { ArchilConfig } from '../disks/archil-disk.server'
+import { HOME_DIR } from '../lib/types'
 import { restoreSprite, spriteAwake, sprites, SPRITES_ROOT } from './sprites.server'
 
 const env = (name: string) => process.env[name]?.trim() ?? ''
@@ -26,7 +29,25 @@ interface ProviderEntry extends Omit<ProviderInfo, 'id' | 'missing'> {
   deleteSnapshot?: (snapshotId: string) => Promise<unknown>
 }
 
+/** prefix 只在测试时有，和 R2 的一样，测试用另一个文件夹 */
+export const archilConfig = (prefix = env('R2_PREFIX')): ArchilConfig => ({
+  apiKey: env('ARCHIL_API_KEY'),
+  region: env('ARCHIL_REGION') || 'aws-us-east-1',
+  diskId: env('ARCHIL_DISK_ID'),
+  folder: `tanstack-sandbox-lab/${prefix}`.replace(/\/$/, ''),
+})
+
 const PROVIDERS: Record<ProviderId, ProviderEntry> = {
+  archil: {
+    label: 'Archil',
+    hint: '家目录就是它的盘，机器随时可换',
+    needs: ['ARCHIL_API_KEY', 'ARCHIL_DISK_ID'],
+    previewPort: null,
+    root: HOME_DIR,
+    open: () => archil(archilConfig()),
+    awake: (id) => archilAwake(archilConfig(), id),
+    keepForPreview: (id) => archilKeep(archilConfig(), id),
+  },
   sprites: {
     label: 'Sprites',
     hint: '云端整机，闲置会睡，装过的软件一直在',

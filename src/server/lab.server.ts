@@ -6,11 +6,14 @@ import { r2Bucket, r2Config } from '../store/r2.server'
 import { threadStore } from '../store/threads.server'
 import { workStore } from '../store/work-store.server'
 import { machineService } from '../machines/machines.server'
-import { computerService, COMPUTER } from '../machines/computer.server'
+import { archilStore } from '../machines/archil.server'
+import { ARCHIL_COMPUTER, COMPUTER, computerService } from '../machines/computer.server'
+import { archilDisks } from '../disks/archil-disk.server'
 import { r2Disks } from '../disks/r2-disk.server'
 import { machineMounts } from '../machines/mounts.server'
+import { archilConfig, providerInfo } from '../machines/providers.server'
 import { startTicking, watchService } from '../watches/watches.server'
-import type { Thread } from '../lib/types'
+import type { ProviderId, Thread } from '../lib/types'
 
 function build() {
   const db = database()
@@ -22,12 +25,19 @@ function build() {
   const watches = watchService(db)
   startTicking(watches)
   const computer = computerService(db, work, r2Disks(db, config, bucket), machineMounts(config, store, { workspace: false }))
-  setInterval(() => void computer.tend().catch((error) => console.error('没照看好「我的电脑」', error)), 60_000).unref()
+  // 没填钥匙也建得出来，用到时才连
+  const onArchil = () => computerService(db, work, archilDisks(archilConfig()), archilStore(store), { key: ARCHIL_COMPUTER })
+  const archilComputer = providerInfo('archil').missing ? null : onArchil()
+  setInterval(() => {
+    for (const each of [computer, archilComputer])
+      each?.tend().catch((error) => console.error('没照看好「我的电脑」', error))
+  }, 60_000).unref()
   return {
     persistence: sqlitePersistence(db),
     threads: threadStore(db),
     machines: machineService(db, work, mounts),
     computer,
+    archilComputer,
     mounts,
     work,
     store,
@@ -47,9 +57,21 @@ export function requireThread(id: string): Thread {
 }
 
 /** 这条对话用哪台机器：平时自己一台，「我的电脑」是几条对话共用的那台 */
-export function machineOf({ id, computer }: Pick<Thread, 'id' | 'computer'>) {
-  return computer ? { machines: lab().computer.machines, key: COMPUTER } : { machines: lab().machines, key: id }
+export function machineOf({ id, computer, provider }: Pick<Thread, 'id' | 'computer' | 'provider'>) {
+  if (!computer) return { machines: lab().machines, key: id }
+  return { machines: computerOf(provider).machines, key: provider === 'archil' ? ARCHIL_COMPUTER : COMPUTER }
 }
+
+export function computerOf(provider: ProviderId) {
+  if (provider !== 'archil') return lab().computer
+  const { archilComputer } = lab()
+  if (!archilComputer) throw new Error(`Archil 用不了：${providerInfo('archil').missing}`)
+  return archilComputer
+}
+
+/** 用同一台电脑的对话，包括它自己 */
+export const sharing = (thread: Thread) =>
+  lab().threads.list().filter(({ computer, provider }) => computer && (provider === 'archil') === (thread.provider === 'archil'))
 
 /** 换机器、删机器、恢复存档之前：正在回复或等批准时不许动 */
 export async function requireIdle(threadId: string) {
@@ -62,6 +84,6 @@ export async function requireIdle(threadId: string) {
 /** 动机器之前。「我的电脑」是共用的，别的对话正在用也不许动 */
 export async function requireMachineIdle(thread: Thread) {
   if (!thread.computer) return requireIdle(thread.id)
-  for (const { id, title } of lab().threads.list().filter(({ computer }) => computer))
+  for (const { id, title } of sharing(thread))
     if (await lab().persistence.stores.runs.findActiveRun!(id)) throw new Error(`「${title}」正在用这台电脑，等它结束再操作`)
 }

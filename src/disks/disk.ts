@@ -8,6 +8,7 @@ export interface Disk {
   mountedOn: string | null
   /** 上次全部写进固定存储是什么时候；null = 还是空盘 */
   syncedAt: number | null
+  /** live 的盘不去数，是 0 */
   files: number
   bytes: number
 }
@@ -21,9 +22,11 @@ export interface MountOptions {
  * 盘的接口，名字和用法照 Archil：
  *   disks.create / get / list / delete   和它的 TypeScript SDK（npm 包 disk）同名
  *   mount / sync / unmount               和机器里的 `archil mount|sync|unmount` 同义，mount 等于带 --exclusive
- * 现在的实现是 r2-disk.server.ts：机器本地盘加存到 R2。换成 Archil 时照这个接口另写一个，上层不用动。
+ * 两种实现：archil-disk.server.ts 就是 Archil 的盘；r2-disk.server.ts 是机器本地盘加存到 R2，给 E2B 和 Sprites 用。
  */
 export interface DiskClient {
+  /** 写进去就在固定存储里，不用隔一阵 sync 一次 */
+  live?: boolean
   disks: {
     create: (request: { name: string }) => Promise<Disk>
     get: (id: string) => Promise<Disk>

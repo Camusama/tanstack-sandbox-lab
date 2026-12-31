@@ -10,7 +10,8 @@ const toThread = (row: Record<string, unknown>): Thread => ({
   provider: row.provider as ProviderId,
   approval: row.approval as ApprovalMode,
   pairId: row.pair_id === null ? null : String(row.pair_id),
-  computer: Boolean(row.computer),
+  // Archil 的文件都在它那块盘上，所以总是「我的电脑」
+  computer: Boolean(row.computer) || row.provider === 'archil',
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 })

@@ -7,7 +7,7 @@
  * 机器的开、断、换都走 machineService 那一套，这里只是把「工作区挂 R2」换成「家目录挂盘」。
  */
 import type { DatabaseSync } from 'node:sqlite'
-import type { SandboxHandle } from '@tanstack/ai-sandbox'
+import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import type { DiskClient } from '../disks/disk'
 import { COMPUTER_IDLE_HOURS, HOME_DIR, PROVIDER_IDS } from '../lib/types'
 import type { ProviderId, WorkSave, WorkState } from '../lib/types'
@@ -17,8 +17,9 @@ import { machineService } from './machines.server'
 import type { MachineMounts } from './mounts.server'
 import { providerEntry } from './providers.server'
 
-/** 机器登记和记录里，用它代替对话的编号 */
+/** 机器登记和记录里，用它代替对话的编号。两个家目录各一台：E2B 和 Sprites 共用一个，Archil 的在它自己的盘上 */
 export const COMPUTER = 'computer'
+export const ARCHIL_COMPUTER = 'archil'
 const DISK_NAME = 'home'
 /** 命令一直在跑的时候，隔这么久存一次 */
 const SYNC_MS = 60_000
@@ -29,7 +30,7 @@ const E2B_AWAKE_MS = 10 * 60_000
 /** 刚挂上：告诉系统家目录在这里（ssh 只认系统里登记的），让 npm -g 装进家目录，再把用户自己要起的东西起起来 */
 const SETTLE_IN = [
   'set -e; ready=/tmp/lab-home-ready; [ ! -e $ready ] || exit 0',
-  `sudo -n sed -i -E ${quote('s#^(')}"$(id -un)"${quote(`:([^:]*:){4})[^:]*#\\1${HOME_DIR}#`)} /etc/passwd`,
+  `$([ "$(id -u)" = 0 ] || echo sudo -n) sed -i -E ${quote('s#^(')}"$(id -un)"${quote(`:([^:]*:){4})[^:]*#\\1${HOME_DIR}#`)} /etc/passwd`,
   `cd ${HOME_DIR} && mkdir -p .local/bin`,
   `[ -e .npmrc ] || echo ${quote('prefix=${HOME}/.local')} > .npmrc`,
   `if [ -f startup.sh ]; then HOME=${HOME_DIR} setsid nohup bash -lc 'bash ~/startup.sh' > startup.log 2>&1 < /dev/null & fi`,
@@ -41,8 +42,15 @@ export function computerService(
   work: WorkStore,
   disks: DiskClient,
   store: Pick<MachineMounts, 'attach'>,
-  open = (id: ProviderId) => providerEntry(id).open(HOME_DIR),
-  control: Parameters<typeof machineService>[4] = null,
+  {
+    key = COMPUTER,
+    open = (id: ProviderId) => providerEntry(id).open(HOME_DIR),
+    control = null,
+  }: {
+    key?: typeof COMPUTER | typeof ARCHIL_COMPUTER
+    open?: (id: ProviderId) => SandboxProvider
+    control?: Parameters<typeof machineService>[4]
+  } = {},
 ) {
   let creating: Promise<string> | undefined
   /** 每个人就一块，第一次用时建 */
@@ -54,7 +62,7 @@ export function computerService(
 
   const latest = async (): Promise<WorkSave | null> => {
     const { syncedAt, files, bytes } = await disks.disks.get(await diskId())
-    return syncedAt === null ? null : { at: syncedAt, count: files, size: bytes, files: [] }
+    return syncedAt === null ? null : { at: syncedAt, count: files, size: bytes, files: [], ...(disks.live ? { live: true } : {}) }
   }
 
   /** 存一大堆东西时别睡过去：E2B 从最后一次连接算起 2 分钟就暂停，不管里面在干什么 */
@@ -85,13 +93,13 @@ export function computerService(
         const changed = await keepingAwake(handle, () => disks.sync(handle, HOME_DIR))
         syncedAt = Date.now()
         if (changed)
-          work.note(COMPUTER, { kind: 'saved', ...where, changed: 0, removed: 0, files: (await latest())!.count, during: false })
+          work.note(key, { kind: 'saved', ...where, changed: 0, removed: 0, files: (await latest())!.count, during: false })
       }
     } catch (error) {
       if (state.stopped) return
       // 机器断了的话，下次用的时候会发现，不在这里说
       const alive = await open(where.provider).resume({ id: handle.id }).catch(() => null)
-      if (alive) work.note(COMPUTER, { kind: 'failed', ...where, message: error instanceof Error ? error.message : String(error) })
+      if (alive) work.note(key, { kind: 'failed', ...where, message: error instanceof Error ? error.message : String(error) })
     } finally {
       syncs.delete(handle.id)
     }
@@ -101,10 +109,11 @@ export function computerService(
   const ready = new Set<string>()
 
   const registered = (sandboxId: string) =>
-    Boolean(db.prepare('SELECT 1 FROM sandbox_instances WHERE thread_id = ? AND provider_sandbox_id = ?').get(COMPUTER, sandboxId))
+    Boolean(db.prepare('SELECT 1 FROM sandbox_instances WHERE thread_id = ? AND provider_sandbox_id = ?').get(key, sandboxId))
 
   const mount = async (handle: SandboxHandle) => {
     const id = await diskId()
+    if (disks.live) return disks.mount(handle, id, HOME_DIR)
     const { mountedOn } = await disks.disks.get(id)
     // 登记里已经没有的机器就是断掉的那台，直接接过来；还在登记里的是另一家那台，不能抢
     const force = mountedOn !== null && !registered(mountedOn)
@@ -126,7 +135,7 @@ export function computerService(
     },
     {
       async attach(handle, _, root) {
-        await store.attach(handle, COMPUTER, root)
+        await store.attach(handle, key, root)
         await mount(handle)
         if (ready.has(handle.id)) return
         const result = await handle.process.exec(SETTLE_IN, { cwd: '/' })
@@ -149,7 +158,7 @@ export function computerService(
       },
     },
     open,
-    control ?? undefined,
+    control,
     () => HOME_DIR,
   )
 
@@ -157,7 +166,12 @@ export function computerService(
     machines,
 
     /** 页面上看的：上次存了多少、断过没有 */
-    state: async (): Promise<WorkState> => ({ save: await latest(), events: work.events(COMPUTER), disk: await diskId() }),
+    state: async (): Promise<WorkState> => ({
+      // 一直在盘上的没有「上次存」这回事，也就不去问
+      save: disks.live ? null : await latest(),
+      events: work.events(key),
+      disk: await diskId(),
+    }),
 
     /**
      * 每分钟看一眼。醒着就存一次：开着的编辑器、后台服务不经过这里也会改文件。
@@ -165,13 +179,14 @@ export function computerService(
      */
     async tend(now = Date.now()) {
       for (const provider of PROVIDER_IDS) {
-        const { sandboxId, lastUsedAt } = machines.status(COMPUTER, provider)
+        const { sandboxId, lastUsedAt } = machines.status(key, provider)
         if (!sandboxId) continue
         const idle = now - lastUsedAt!
-        if (!(await machines.awake(COMPUTER, provider))) {
-          if (idle >= COMPUTER_IDLE_HOURS * 3600_000) await machines.retire(COMPUTER, provider)
+        if (!(await machines.awake(key, provider))) {
+          if (idle >= COMPUTER_IDLE_HOURS * 3600_000) await machines.retire(key, provider)
           continue
         }
+        if (disks.live) continue
         // E2B 每连一次就多醒 2 分钟，一直去存它就睡不着了；它没人用最多也只醒 10 分钟
         if (provider === 'e2b' && idle > E2B_AWAKE_MS) continue
         if ((await disks.disks.get(await diskId())).mountedOn !== sandboxId) continue
