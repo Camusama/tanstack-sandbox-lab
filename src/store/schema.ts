@@ -49,9 +49,13 @@ CREATE TABLE IF NOT EXISTS sandbox_instances (
   latest_run_id text,
   updated_at integer NOT NULL
 );
-CREATE TABLE IF NOT EXISTS ready_machines (
-  sandbox_id text PRIMARY KEY NOT NULL
+CREATE TABLE IF NOT EXISTS work_events (
+  id integer PRIMARY KEY AUTOINCREMENT,
+  thread_id text NOT NULL,
+  event_json text NOT NULL
 );
+CREATE INDEX IF NOT EXISTS work_events_thread ON work_events (thread_id, id);
+DROP TABLE IF EXISTS ready_machines;
 CREATE TABLE IF NOT EXISTS checkpoints (
   id text PRIMARY KEY NOT NULL,
   thread_id text NOT NULL,

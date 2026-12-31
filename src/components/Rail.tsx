@@ -103,7 +103,7 @@ function ThreadRow({
     return (
       <li className="space-y-2 rounded-md bg-panel p-3">
         <p className="text-[13px]">
-          删掉「{thread.title}」，连同它的机器，还有机器里和固定存储里的工作文件？删了找不回来。
+          删掉「{thread.title}」，连同它的机器，还有 R2 里的工作文件？删了找不回来。
         </p>
         <ErrorNote error={remove.error} />
         <div className="flex gap-2">

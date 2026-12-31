@@ -71,10 +71,10 @@ export function checkpointStore(db: DatabaseSync) {
         )
         .all(threadId, provider)
         .map(toCheckpoint),
-    add(threadId: string, provider: ProviderId, snapshotId: string, label: string) {
+    add(id: string, threadId: string, provider: ProviderId, snapshotId: string, label: string) {
       db.prepare(
         'INSERT INTO checkpoints (id, thread_id, provider, snapshot_id, label, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      ).run(randomUUID(), threadId, provider, snapshotId, label, Date.now())
+      ).run(id, threadId, provider, snapshotId, label, Date.now())
     },
     clear(threadId: string, provider: ProviderId) {
       db.prepare('DELETE FROM checkpoints WHERE thread_id = ? AND provider = ?').run(

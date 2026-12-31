@@ -2,20 +2,29 @@
 import { sqlitePersistence } from '../store/chat-persistence.server'
 import { database } from '../store/db.server'
 import { fixedStore } from '../store/fixed-store.server'
+import { r2Bucket, r2Config } from '../store/r2.server'
 import { threadStore } from '../store/threads.server'
 import { workStore } from '../store/work-store.server'
 import { machineService } from '../machines/machines.server'
+import { machineMounts } from '../machines/mounts.server'
 import type { Thread } from '../lib/types'
 
 function build() {
   const db = database()
-  const work = workStore()
+  const config = r2Config()
+  const bucket = r2Bucket(config)
+  const work = workStore(db, bucket)
+  const store = fixedStore(bucket)
+  const mounts = machineMounts(config, store)
   return {
     persistence: sqlitePersistence(db),
     threads: threadStore(db),
-    machines: machineService(db, work),
+    machines: machineService(db, work, mounts),
+    mounts,
     work,
-    store: fixedStore(),
+    store,
+    /** 页面上显示固定存储在哪 */
+    place: { bucket: config.bucket, prefix: config.prefix },
   }
 }
 

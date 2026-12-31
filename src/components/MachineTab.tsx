@@ -77,7 +77,7 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
       <div className="divide-y divide-line">
       <div className="space-y-3 p-4">
         <p>
-          这条对话在 {provider.label} 现在没有机器。让它跑命令或读写文件时会自动开，也可以现在就开。固定存储里有文件的话会先放回去。
+          这条对话在 {provider.label} 现在没有机器。让它跑命令或读写文件时会自动开，也可以现在就开。工作区在 R2 里，开机时挂上。
         </p>
         <Button look="primary" onClick={() => start.mutate()} disabled={busy}>
           {start.isPending ? '正在开机…' : '开一台'}
@@ -99,7 +99,7 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
         </dl>
         {confirm === 'destroy' ? (
           <div className="space-y-2">
-            <p>删掉这台机器和它的存档？工作区的文件会先存进固定存储，下次开机器时放回来；装过的软件不会回来。</p>
+            <p>删掉这台机器和它的存档？工作区的文件在 R2 里，不会删；装过的软件不会回来。</p>
             <div className="flex gap-2">
               <Button look="danger" onClick={() => destroy.mutate()} disabled={busy}>
                 {destroy.isPending ? '正在删…' : '删除'}
@@ -164,6 +164,7 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
 
       <section className="space-y-3 p-4">
         <h2 className="font-medium">存档</h2>
+        <p className="text-xs text-muted">机器和 R2 里的工作文件各存一份，恢复时一起回到那时候。</p>
         <form
           className="flex items-center gap-2"
           onSubmit={(event) => {

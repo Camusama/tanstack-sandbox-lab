@@ -12,7 +12,7 @@ export const providersQuery = queryOptions({
   staleTime: Infinity,
 })
 
-/** 机器和文件都挂在「对话 + 哪一家」下面，换一家就是另一份数据 */
+/** 机器挂在「对话 + 哪一家」下面，换一家就是另一台 */
 export const machineKey = (threadId: string, provider: ProviderId) => [
   'machine',
   threadId,
@@ -34,8 +34,9 @@ export const workQuery = (threadId: string) =>
     refetchInterval: 1500,
   })
 
-export const filesQuery = (threadId: string, provider: ProviderId, path: string) =>
+/** 直接列 R2，和用哪家机器无关 */
+export const filesQuery = (threadId: string, path: string) =>
   queryOptions({
-    queryKey: [...machineKey(threadId, provider), 'files', path],
+    queryKey: ['files', threadId, path],
     queryFn: () => listFiles({ data: { threadId, path } }),
   })

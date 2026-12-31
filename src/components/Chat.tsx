@@ -34,6 +34,7 @@ export function Chat({ thread }: { thread: Thread }) {
     if (wasBusy.current && !busy) {
       void client.invalidateQueries({ queryKey: threadsQuery.queryKey })
       void client.invalidateQueries({ queryKey: machineKey(thread.id, thread.provider) })
+      void client.invalidateQueries({ queryKey: ['files', thread.id] })
     }
     wasBusy.current = busy
   }, [busy, client, thread.id, thread.provider])

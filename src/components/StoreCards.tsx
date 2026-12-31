@@ -34,7 +34,7 @@ export function StoreCards() {
       <h2 className="flex items-center gap-1 font-medium">
         固定存储 <StoreInfo />
       </h2>
-      <p className="text-xs text-muted">这两份所有对话共用，机器只能读。没开机也能改。</p>
+      <p className="text-xs text-muted">存在 Cloudflare R2，所有对话共用，机器只能读。</p>
       <ErrorNote error={store.error} />
       <div className="grid grid-cols-2 gap-2">
         {store.data?.files.map((file) => {

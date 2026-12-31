@@ -9,13 +9,10 @@ import type { Thread } from '../lib/types'
 import { clip, MAX_TIMEOUT_S, runCommand, startService } from '../machines/commands.server'
 import { describeRecovery, MachineLost, workspaceFiles } from '../machines/machines.server'
 import type { machineService } from '../machines/machines.server'
-import { attachStore } from '../machines/store-mount.server'
-import type { FixedStore } from '../store/fixed-store.server'
 
 export function machineTools(
   thread: Thread,
   machines: ReturnType<typeof machineService>,
-  store: FixedStore,
   signal: AbortSignal,
 ) {
   const { provider } = thread
@@ -31,7 +28,7 @@ export function machineTools(
   const files = async () => workspaceFiles(await open(), provider)
 
   /**
-   * 会改文件的操作都走这里，边做边存。机器中途断了就换一台、把文件放回去，
+   * 会改文件的操作都走这里，写完传进 R2 才返回。机器中途断了就换一台、重新挂上固定存储，
    * 再告诉 agent 断在哪，由它决定从哪接着做：命令不一定能重跑，不能替它重来。
    */
   const working = async <T>(task: (handle: SandboxHandle) => Promise<T>) => {
@@ -41,15 +38,14 @@ export function machineTools(
     } catch (error) {
       if (!(error instanceof MachineLost)) throw error
       await open()
-      const message = `${news}这一步没有做完。先看看工作区里已经有什么，从断的地方接着做；断之前正在写的那个文件可能只有半截。`
+      const message = `${news}这一步没有做完。先看看工作区里已经有什么，从断的地方接着做；断之前还没写完关上的文件不会在里面。`
       news = ''
       return { interrupted: true, message }
     }
   }
-  /** 跑命令前核对一次人设和记忆，回复到一半时在页面上改了，下一条命令就读到新的 */
+  /** 换过机器的话，结果里带上这条消息 */
   const command = <T extends object>(task: (handle: SandboxHandle) => Promise<T>) =>
     working(async (handle) => {
-      await attachStore(handle, store)
       const result = await task(handle)
       const notice = news
       news = ''

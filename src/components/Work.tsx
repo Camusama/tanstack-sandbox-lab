@@ -1,9 +1,9 @@
 /** 工作文件和机器的关系：存到哪一步、断没断、从哪恢复的 */
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowDownUp, HardDrive, Server } from 'lucide-react'
-import { workQuery } from '../lib/queries'
-import { STORE_MOUNT, WORK_SAVE_SECONDS } from '../lib/types'
+import { ArrowDownUp, Cloud, Server } from 'lucide-react'
+import { storeQuery, workQuery } from '../lib/queries'
+import { STORE_MOUNT, WORKSPACE } from '../lib/types'
 import type { ProviderInfo, Thread, WorkEvent } from '../lib/types'
 import { checkStore, interruptMachine } from '../server/functions'
 import { StoreInfo } from './StoreInfo'
@@ -21,10 +21,11 @@ const short = (id: string) => (id.length > 12 ? `…${id.slice(-6)}` : id)
 const TONES = { warn: 'bg-warn', ok: 'bg-ok', danger: 'bg-danger', plain: 'bg-muted' }
 
 function describe(event: WorkEvent): { tone: keyof typeof TONES; text: string } {
+  if (event.kind === 'edited') return { tone: 'plain', text: `在页面上改了 ${event.path}，直接写进 R2` }
   const machine = short(event.sandboxId)
   switch (event.kind) {
     case 'started':
-      return { tone: 'plain', text: `开了机器 ${machine}，固定存储里还没有文件` }
+      return { tone: 'plain', text: `开了机器 ${machine}，挂上 R2，里面还没有文件` }
     case 'saved': {
       const parts = [
         event.changed && `变了 ${event.changed} 个`,
@@ -32,20 +33,20 @@ function describe(event: WorkEvent): { tone: keyof typeof TONES; text: string } 
       ].filter(Boolean)
       return {
         tone: 'plain',
-        text: `${event.during ? '命令还在跑，先存一次' : '存进固定存储'}：${parts.join('，') || '文件没变'}，共 ${event.files} 个`,
+        text: `${event.during ? '命令跑着时写进 R2' : '写进 R2'}：${parts.join('，') || '文件没变'}，共 ${event.files} 个`,
       }
     }
     case 'failed':
-      return { tone: 'danger', text: `没存上：${event.message}` }
+      return { tone: 'danger', text: `R2 那边有问题：${event.message}` }
     case 'lost':
       return { tone: 'warn', text: `机器 ${machine} 断了` }
     case 'restored':
       return {
         tone: 'ok',
-        text: `新机器 ${machine} 从固定存储放回 ${event.files} 个文件，是 ${clock(event.savedAt)} 从机器 ${short(event.savedOn)} 存的`,
+        text: `新机器 ${machine} 挂上 R2，${event.files} 个文件都在，最后一个是 ${clock(event.savedAt)} 写的`,
       }
     case 'deleted':
-      return { tone: 'plain', text: `删了机器 ${machine}，文件留在固定存储` }
+      return { tone: 'plain', text: `删了机器 ${machine}，文件还在 R2` }
   }
 }
 
@@ -61,7 +62,7 @@ export function WorkStatus({ thread }: { thread: Thread }) {
       <span className="min-w-0 break-words">
         <span className="tabular-nums">{clock(event.at)}</span>{' '}
         {event.kind === 'lost'
-          ? `${text}。${work.save ? `${work.save.files.length} 个文件在固定存储里，换上新机器就放回去` : '固定存储里还没有文件'}`
+          ? `${text}。${work.save ? `${work.save.count} 个文件在 R2 里，换上新机器就接着用` : 'R2 里还没有文件'}`
           : text}
       </span>
     </p>
@@ -85,6 +86,7 @@ export function WorkSection({
 }) {
   const data = { threadId: thread.id }
   const work = useQuery(workQuery(thread.id))
+  const store = useQuery(storeQuery).data
   const [asking, setAsking] = useState(false)
   const proof = useMutation({ mutationFn: () => checkStore({ data }), onSettled: onChange })
   const cut = useMutation({
@@ -120,20 +122,28 @@ export function WorkSection({
         </div>
         <p className="flex items-center gap-2.5 px-3 text-xs text-muted">
           <ArrowDownUp size={14} aria-hidden className="shrink-0" />
-          改完就存，长命令每 {WORK_SAVE_SECONDS} 秒存一次；换新机器时放回去
+          <span>
+            <code className="font-mono">{WORKSPACE}</code> 和 <code className="font-mono">{STORE_MOUNT}</code>{' '}
+            是挂载的 R2，写完一两秒就传上去
+          </span>
         </p>
         <div className="flex items-start gap-2.5 rounded-md border border-line px-3 py-2">
-          <HardDrive size={16} aria-hidden className="mt-0.5 shrink-0 text-muted" />
+          <Cloud size={16} aria-hidden className="mt-0.5 shrink-0 text-muted" />
           <div className="min-w-0 flex-1">
-            <p>固定存储，只管存</p>
+            <p>Cloudflare R2，只管存</p>
+            {store && (
+              <p className="font-mono text-xs break-all text-muted">
+                {store.bucket}/{store.prefix}work/{thread.id}/files
+              </p>
+            )}
             <p className="text-xs text-muted">
               {save
-                ? `${save.files.length} 个工作文件，${size(save.files.reduce((sum, f) => sum + f.size, 0))}，${clock(save.at)} 存的`
+                ? `${save.count} 个工作文件，${size(save.size)}，最后一个是 ${clock(save.at)} 写的`
                 : '还没有工作文件'}
             </p>
-            {save && save.files.length > 0 && (
+            {save && (
               <details className="mt-1 text-xs">
-                <summary className="cursor-pointer text-muted">看存了哪些</summary>
+                <summary className="cursor-pointer text-muted">看有哪些</summary>
                 <ul className="mt-1 max-h-48 space-y-0.5 overflow-y-auto font-mono">
                   {save.files.map((file) => (
                     <li key={file.path} className="flex justify-between gap-3">
@@ -141,18 +151,9 @@ export function WorkSection({
                       <span className="shrink-0 text-muted">{size(file.size)}</span>
                     </li>
                   ))}
-                </ul>
-              </details>
-            )}
-            {save && save.skipped.length > 0 && (
-              <details className="mt-1 text-xs text-warn">
-                <summary className="cursor-pointer">{save.skipped.length} 个没有存</summary>
-                <ul className="mt-1 max-h-32 space-y-0.5 overflow-y-auto">
-                  {save.skipped.map((file) => (
-                    <li key={file.path} className="break-all">
-                      {file.path}：{file.reason}
-                    </li>
-                  ))}
+                  {save.count > save.files.length && (
+                    <li className="text-muted">还有 {save.count - save.files.length} 个没列出来</li>
+                  )}
                 </ul>
               </details>
             )}
@@ -165,7 +166,7 @@ export function WorkSection({
           {asking ? (
             <div className="space-y-2 text-[13px]">
               <p>
-                立刻关掉这台机器，不先保存，正在跑的命令会断在半截。最后一次存之后的改动、装过的软件和机器自己的存档会没有。
+                立刻关掉这台机器，正在跑的命令会断在半截。还没传到 R2 的改动、装过的软件会没有，Sprites 的存档也会一起没了。
               </p>
               <div className="flex gap-2">
                 <Button look="danger" onClick={() => cut.mutate(sandboxId)} disabled={cut.isPending}>
@@ -216,6 +217,13 @@ export function WorkSection({
               )}
             </li>
           ))}
+          <li className="rounded-md border border-line px-3 py-2 text-[13px]">
+            <p>拿机器里的钥匙直接写 R2</p>
+            <p className={proof.data.direct.writable ? 'text-danger' : 'text-ok'}>
+              {proof.data.direct.writable ? '居然写进去了' : '也写不进，那把钥匙只能读'}
+            </p>
+            <p className="font-mono text-xs break-words text-muted">{proof.data.direct.refusal}</p>
+          </li>
         </ul>
       )}
 

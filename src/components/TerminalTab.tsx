@@ -22,7 +22,10 @@ export function TerminalTab({ thread }: { thread: Thread }) {
     mutationFn: (command: string) => execCommand({ data: { threadId: thread.id, command } }),
     onSuccess: (result, command) => setLog((all) => [...all, { command, result }]),
     onSettled: () =>
-      client.invalidateQueries({ queryKey: machineKey(thread.id, thread.provider) }),
+      Promise.all([
+        client.invalidateQueries({ queryKey: machineKey(thread.id, thread.provider) }),
+        client.invalidateQueries({ queryKey: ['files', thread.id] }),
+      ]),
   })
   useEffect(() => {
     if (screen.current) screen.current.scrollTop = screen.current.scrollHeight

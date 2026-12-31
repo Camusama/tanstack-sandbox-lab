@@ -1,144 +1,195 @@
 /**
- * 固定存储里的工作文件。每条对话一个目录：
- *   blobs/<sha256>   文件内容，同样的内容只存一份
- *   saves/<id>.json  某一刻工作区里有哪些文件
- *   log.json         存过、断过、恢复过的记录
+ * 固定存储里的工作文件，在 R2 的 work/<对话>/ 下：
+ *   files/        机器里的 /workspace 就是它，直接挂载
+ *   saves/<id>/   存档那一刻的 files/，整份复制
  *
- * 先写内容再写清单，清单换名落地后才算存好，所以存到一半断电也不会留下坏的一份。
+ * 机器写进 /workspace 的文件由挂载程序传上来，这里只看 R2 里实际有什么。
+ * 页面上的「文件」直接读写 R2，没有机器也能用。
  */
-import { createHash, randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import type { WorkEvent, WorkSave } from '../lib/types'
-import { storeDir } from './fixed-store.server'
+import type { DatabaseSync } from 'node:sqlite'
+import { WORK_SHOWN, WORKSPACE } from '../lib/types'
+import type { FileEntry, ProviderId, WorkEvent, WorkSave } from '../lib/types'
+import { workspacePath } from '../machines/paths'
+import { inBatches } from './r2.server'
+import type { Bucket, Listed } from './r2.server'
 
-const KEEP_SAVES = 20
 const KEEP_EVENTS = 100
-
-export const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+/** 后台服务随时可能写文件，页面开着时隔一阵重新看一眼 */
+const STALE_MS = 30_000
+const READ_LIMIT = 512 * 1024
+const INSTALLED = /(^|\/)(node_modules|\.venv|venv|__pycache__|\.cache|\.git)\//
 
 type EventInput = WorkEvent extends infer E ? (E extends unknown ? Omit<E, 'at'> : never) : never
 
-export function workStore(dir = join(storeDir(), 'work')) {
-  const root = resolve(dir)
-  const home = (threadId: string) => {
-    if (!/^[\w-]+$/.test(threadId)) throw new Error('对话编号不对')
-    return join(root, threadId)
+/** 这条对话在桶里的目录 */
+export const workPrefix = (threadId: string) => {
+  if (!/^[\w-]+$/.test(threadId)) throw new Error('对话编号不对')
+  return `work/${threadId}/`
+}
+
+export function workStore(db: DatabaseSync, bucket: Bucket) {
+  const files = (threadId: string) => `${workPrefix(threadId)}files/`
+  const copyOf = (threadId: string, id: string) => `${workPrefix(threadId)}saves/${id}/`
+
+  const seen = new Map<string, { at: number; objects: Array<Listed> }>()
+  /** 名字相对工作区；结尾带斜杠的是空目录的记号 */
+  const look = async (threadId: string): Promise<Array<Listed>> => {
+    const prefix = files(threadId)
+    const at = Date.now()
+    const objects = (await bucket.list(prefix))
+      .map((object) => ({ ...object, name: object.name.slice(prefix.length) }))
+      .filter((object) => object.name)
+    if ((seen.get(threadId)?.at ?? 0) <= at) seen.set(threadId, { at, objects })
+    return objects
   }
 
-  /** 同一条对话的写入排队 */
-  const queue = new Map<string, Promise<unknown>>()
-  const inTurn = <T>(threadId: string, work: () => Promise<T>): Promise<T> => {
-    const next = (queue.get(threadId) ?? Promise.resolve()).then(work)
-    queue.set(threadId, next.catch(() => undefined))
-    return next
-  }
-
-  const readJson = async <T>(path: string, empty: T): Promise<T> => {
-    try {
-      return JSON.parse(await readFile(path, 'utf8')) as T
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return empty
-      throw error
+  const summary = (objects: Array<Listed>): WorkSave | null => {
+    const real = objects.filter(({ name }) => !name.endsWith('/'))
+    if (!real.length) return null
+    // 装出来的东西排在后面，前面留给真正做的
+    const shown = [...real.filter((f) => !INSTALLED.test(f.name)), ...real.filter((f) => INSTALLED.test(f.name))]
+    return {
+      at: real.reduce((latest, file) => Math.max(latest, file.updatedAt), 0),
+      count: real.length,
+      size: real.reduce((sum, file) => sum + file.size, 0),
+      files: shown.slice(0, WORK_SHOWN).map(({ name, size }) => ({ path: name, size })),
     }
   }
-  const writeWhole = async (path: string, data: string | Uint8Array) => {
-    const draft = `${path}.${randomUUID()}.tmp`
-    await writeFile(draft, data)
-    await rename(draft, path)
-  }
 
-  const events = (threadId: string) =>
-    readJson<Array<WorkEvent>>(join(home(threadId), 'log.json'), [])
-  const append = async (threadId: string, event: EventInput) => {
-    const log = await events(threadId)
+  const events = (threadId: string): Array<WorkEvent> =>
+    db
+      .prepare('SELECT event_json FROM work_events WHERE thread_id = ? ORDER BY id DESC LIMIT ?')
+      .all(threadId, KEEP_EVENTS)
+      .map((row) => JSON.parse(String(row.event_json)) as WorkEvent)
+  const note = (threadId: string, event: EventInput) => {
+    const last = events(threadId)[0]
     // 新机器一直开不出来时会反复发现同一台断了，只记一次
-    if (event.kind === 'lost' && log[0]?.kind === 'lost' && log[0].sandboxId === event.sandboxId)
-      return
-    await mkdir(home(threadId), { recursive: true })
-    const next = [{ ...event, at: Date.now() } as WorkEvent, ...log].slice(0, KEEP_EVENTS)
-    await writeWhole(join(home(threadId), 'log.json'), JSON.stringify(next))
+    if (event.kind === 'lost' && last?.kind === 'lost' && last.sandboxId === event.sandboxId) return
+    db.prepare('INSERT INTO work_events (thread_id, event_json) VALUES (?, ?)').run(
+      threadId,
+      JSON.stringify({ ...event, at: Date.now() }),
+    )
   }
 
-  const saveIds = async (threadId: string) => {
-    try {
-      const names = await readdir(join(home(threadId), 'saves'))
-      return names.filter((name) => name.endsWith('.json')).sort()
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
-      throw error
-    }
+  const pathIn = (path: string) => workspacePath(path).slice(WORKSPACE.length + 1)
+  const fileIn = (path: string) => {
+    const name = pathIn(path)
+    if (!name) throw new Error('不能动整个工作区')
+    return name
   }
-  const readSave = (threadId: string, name: string) =>
-    readJson<WorkSave | null>(join(home(threadId), 'saves', name), null)
-  const latest = async (threadId: string): Promise<WorkSave | null> => {
-    const name = (await saveIds(threadId)).at(-1)
-    return name ? readSave(threadId, name) : null
+  /** 一个文件，或者一个目录和它里面的全部 */
+  const under = (objects: Array<Listed>, name: string) =>
+    objects.filter((object) => object.name === name || object.name.startsWith(`${name}/`))
+  const changed = async (threadId: string, path: string) => {
+    await look(threadId)
+    note(threadId, { kind: 'edited', path })
   }
 
-  /** 只留最近几份，没有哪一份再用到的内容也删掉 */
-  const prune = async (threadId: string) => {
-    const names = await saveIds(threadId)
-    if (names.length <= KEEP_SAVES) return
-    for (const name of names.slice(0, -KEEP_SAVES)) await rm(join(home(threadId), 'saves', name))
-    const used = new Set<string>()
-    for (const name of names.slice(-KEEP_SAVES))
-      for (const file of (await readSave(threadId, name))?.files ?? []) used.add(file.hash)
-    const blobs = join(home(threadId), 'blobs')
-    for (const hash of await readdir(blobs)) if (!used.has(hash)) await rm(join(blobs, hash))
+  const replace = async (from: string, to: string) => {
+    const [source, target] = await Promise.all([bucket.list(from), bucket.list(to)])
+    const keep = new Set(source.map(({ name }) => to + name.slice(from.length)))
+    await inBatches(source, ({ name }) => bucket.copy(name, to + name.slice(from.length)))
+    await bucket.remove(target.map(({ name }) => name).filter((name) => !keep.has(name)))
   }
 
   return {
-    root,
-    home,
     events,
-    latest,
-    has: (threadId: string, hash: string) => existsSync(join(home(threadId), 'blobs', hash)),
-    read: (threadId: string, hash: string) => readFile(join(home(threadId), 'blobs', hash)),
-    note: (threadId: string, event: EventInput) => inTurn(threadId, () => append(threadId, event)),
+    note,
 
-    /** 和上一份一样就什么都不写，返回 false */
-    commit: (
+    /** R2 里现在有哪些文件；一个都没有是 null */
+    async latest(threadId: string, fresh = false): Promise<WorkSave | null> {
+      const cached = seen.get(threadId)
+      const usable = !fresh && cached && Date.now() - cached.at < STALE_MS
+      return summary(usable ? cached.objects : await look(threadId))
+    },
+
+    /** 看 R2 比上次多了什么，有变化就记一笔 */
+    async record(
       threadId: string,
-      save: Omit<WorkSave, 'id' | 'at'>,
-      contents: Map<string, Uint8Array>,
+      where: { provider: ProviderId; sandboxId: string },
       during: boolean,
-    ): Promise<boolean> =>
-      inTurn(threadId, async () => {
-        const before = await latest(threadId)
-        const old = new Map(before?.files.map((file) => [file.path, `${file.mode} ${file.hash}`]))
-        const changed = save.files.filter((f) => old.get(f.path) !== `${f.mode} ${f.hash}`).length
-        const kept = new Set(save.files.map((file) => file.path))
-        const removed = [...old.keys()].filter((path) => !kept.has(path)).length
-        const sameSkips = JSON.stringify(before?.skipped ?? []) === JSON.stringify(save.skipped)
-        if (!changed && !removed && sameSkips) return false
+    ): Promise<void> {
+      const known = seen.get(threadId)?.objects
+      const objects = await look(threadId)
+      if (!known) return
+      const old = new Map(known.map((object) => [object.name, object.etag]))
+      const real = objects.filter(({ name }) => !name.endsWith('/'))
+      const fresh = real.filter(({ name, etag }) => old.get(name) !== etag).length
+      const names = new Set(objects.map(({ name }) => name))
+      const removed = [...old.keys()].filter((name) => !name.endsWith('/') && !names.has(name)).length
+      if (fresh || removed)
+        note(threadId, { kind: 'saved', ...where, changed: fresh, removed, files: real.length, during })
+    },
 
-        const base = home(threadId)
-        await mkdir(join(base, 'blobs'), { recursive: true })
-        await mkdir(join(base, 'saves'), { recursive: true })
-        for (const [hash, bytes] of contents) await writeWhole(join(base, 'blobs', hash), bytes)
-        const lost = save.files.find((file) => !existsSync(join(base, 'blobs', file.hash)))
-        if (lost) throw new Error(`${lost.path} 的内容没存下来`)
+    /** 页面上的文件操作，直接对 R2 */
+    files: (threadId: string) => ({
+      async list(path: string): Promise<Array<FileEntry>> {
+        const dir = pathIn(path)
+        const prefix = dir ? `${dir}/` : ''
+        const entries = new Map<string, FileEntry>()
+        for (const { name } of await look(threadId)) {
+          if (!name.startsWith(prefix) || name === prefix) continue
+          const [child, ...deeper] = name.slice(prefix.length).split('/')
+          const type = deeper.length ? 'dir' : 'file'
+          entries.set(child!, { name: child!, path: `${WORKSPACE}/${prefix}${child}`, type })
+        }
+        return [...entries.values()].sort((a, b) =>
+          a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1,
+        )
+      },
+      async read(path: string): Promise<string> {
+        const found = await bucket.get(files(threadId) + fileIn(path))
+        if (!found) throw new Error('这个文件不在了')
+        if (found.body.length > READ_LIMIT)
+          throw new Error(`文件有 ${Math.round(found.body.length / 1024)} KB，超过 512 KB，不能直接打开`)
+        if (found.body.includes(0)) throw new Error('这是二进制文件，不能当文本打开')
+        return found.body.toString('utf8')
+      },
+      async write(path: string, content: string) {
+        await bucket.put(files(threadId) + fileIn(path), content)
+        await changed(threadId, fileIn(path))
+      },
+      async mkdir(path: string) {
+        await bucket.put(`${files(threadId)}${fileIn(path)}/`, '')
+        await changed(threadId, fileIn(path))
+      },
+      async rename(from: string, to: string) {
+        const [source, target] = [fileIn(from), fileIn(to)]
+        if (target.startsWith(`${source}/`)) throw new Error('不能挪到自己里面')
+        const objects = await look(threadId)
+        const moving = under(objects, source)
+        if (!moving.length) throw new Error('这个文件不在了')
+        if (under(objects, target).length) throw new Error(`已经有「${target}」了`)
+        const base = files(threadId)
+        await inBatches(moving, ({ name }) =>
+          bucket.copy(base + name, base + target + name.slice(source.length)),
+        )
+        await bucket.remove(moving.map(({ name }) => base + name))
+        await changed(threadId, target)
+      },
+      async remove(path: string) {
+        const name = fileIn(path)
+        const gone = under(await look(threadId), name)
+        await bucket.remove(gone.map((object) => files(threadId) + object.name))
+        await changed(threadId, name)
+      },
+    }),
 
-        const at = Math.max(Date.now(), (before?.at ?? 0) + 1)
-        const id = `${at}-${randomUUID().slice(0, 8)}`
-        await writeWhole(join(base, 'saves', `${id}.json`), JSON.stringify({ ...save, id, at }))
-        await append(threadId, {
-          kind: 'saved',
-          provider: save.provider,
-          sandboxId: save.sandboxId,
-          files: save.files.length,
-          changed,
-          removed,
-          during,
-        })
-        await prune(threadId)
-        return true
-      }),
+    /** 存档：复制一份；恢复：换回那一份，多出来的删掉 */
+    keep: (threadId: string, id: string) => replace(files(threadId), copyOf(threadId, id)),
+    async bringBack(threadId: string, id: string) {
+      await replace(copyOf(threadId, id), files(threadId))
+      await look(threadId)
+    },
+    async dropCopy(threadId: string, id: string) {
+      await bucket.remove((await bucket.list(copyOf(threadId, id))).map(({ name }) => name))
+    },
 
-    remove: (threadId: string) =>
-      inTurn(threadId, () => rm(home(threadId), { recursive: true, force: true })),
+    async remove(threadId: string) {
+      await bucket.remove((await bucket.list(workPrefix(threadId))).map(({ name }) => name))
+      db.prepare('DELETE FROM work_events WHERE thread_id = ?').run(threadId)
+      seen.delete(threadId)
+    },
   }
 }
 

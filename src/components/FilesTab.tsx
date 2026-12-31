@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, File, FilePlus, Folder, FolderPlus, Pencil, RefreshCw, Trash2 } from 'lucide-react'
-import { filesQuery, machineKey, machineQuery, workQuery } from '../lib/queries'
+import { filesQuery } from '../lib/queries'
 import type { FileEntry, Thread } from '../lib/types'
 import { makeDirectory, readFile, removeFile, renameFile, writeFile } from '../server/functions'
 import { Button, ErrorNote, IconButton } from './ui'
@@ -18,18 +18,6 @@ type Action =
 export function FilesTab({ thread }: { thread: Thread }) {
   const [open, setOpen] = useState<string | null>(null)
   const [dir, setDir] = useState('.')
-  const machine = useQuery(machineQuery(thread.id, thread.provider))
-
-  const saved = useQuery(workQuery(thread.id)).data?.save?.files.length
-
-  if (!machine.data?.sandboxId)
-    return (
-      <p className="p-4 text-muted">
-        {saved
-          ? `现在没有机器。固定存储里有 ${saved} 个文件，开机时会放回来。`
-          : '还没有机器，开了机才有文件。'}
-      </p>
-    )
   if (open !== null)
     return <Editor key={open} thread={thread} path={open} onClose={() => setOpen(null)} />
   return <Browser key={dir} thread={thread} dir={dir} onDir={setDir} onOpen={setOpen} />
@@ -47,7 +35,7 @@ function Browser({
   onOpen: (path: string) => void
 }) {
   const client = useQueryClient()
-  const files = useQuery(filesQuery(thread.id, thread.provider, dir))
+  const files = useQuery(filesQuery(thread.id, dir))
   const [action, setAction] = useState<Action>(null)
 
   const act = useMutation({
@@ -70,7 +58,7 @@ function Browser({
     },
     onSuccess: () => setAction(null),
     onSettled: () =>
-      client.invalidateQueries({ queryKey: [...machineKey(thread.id, thread.provider), 'files'] }),
+      client.invalidateQueries({ queryKey: ['files', thread.id] }),
   })
   const begin = (next: Action) => {
     act.reset()
@@ -130,6 +118,7 @@ function Browser({
         </IconButton>
       </div>
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
+        <p className="px-2 pb-1 text-xs text-muted">直接读写 R2，没有机器也能看、能改。</p>
         <ErrorNote error={files.error ?? act.error} />
         {action?.kind === 'file' && nameForm('新文件的名字')}
         {action?.kind === 'folder' && nameForm('新文件夹的名字')}
@@ -198,9 +187,9 @@ function Browser({
 
 function Editor({ thread, path, onClose }: { thread: Thread; path: string; onClose: () => void }) {
   const data = { threadId: thread.id, path }
-  // 不跟着机器那组一起刷新，免得 agent 干完活把正在改的内容冲掉
+  // 不跟着列表一起刷新，免得 agent 干完活把正在改的内容冲掉
   const file = useQuery({
-    queryKey: ['file', thread.id, thread.provider, path],
+    queryKey: ['file', thread.id, path],
     queryFn: () => readFile({ data }),
     gcTime: 0,
   })
@@ -208,9 +197,9 @@ function Editor({ thread, path, onClose }: { thread: Thread; path: string; onClo
   const [leaving, setLeaving] = useState(false)
   const save = useMutation({
     mutationFn: async (content: string) => {
-      // 打开之后机器上的文件变过，就不能拿旧稿盖掉它
+      // 打开之后文件变过，就不能拿旧稿盖掉它
       if ((await readFile({ data })) !== file.data)
-        throw new Error('这个文件在机器上已经被改过。把你的改动复制走，重新打开再改')
+        throw new Error('这个文件在别处已经改过。把你的改动复制走，重新打开再改')
       await writeFile({ data: { ...data, content } })
     },
     onSuccess: async () => {

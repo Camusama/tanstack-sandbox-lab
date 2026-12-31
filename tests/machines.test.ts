@@ -1,8 +1,5 @@
 import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import { runSandboxInstanceStoreConformance } from '@tanstack/ai-sandbox/testkit'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { beforeEach, expect, test } from 'vitest'
 import type { ProviderId } from '../src/lib/types'
 import { machineService } from '../src/machines/machines.server'
@@ -10,7 +7,8 @@ import { openDatabase } from '../src/store/db.server'
 import { sqliteInstanceStore } from '../src/store/instances.server'
 import { threadStore } from '../src/store/threads.server'
 import { workStore } from '../src/store/work-store.server'
-import type { WorkStore } from '../src/store/work-store.server'
+import type { Bucket } from '../src/store/r2.server'
+import { memoryBucket } from './memory-bucket'
 
 runSandboxInstanceStoreConformance('SQLite', () => sqliteInstanceStore(openDatabase(':memory:')))
 
@@ -18,9 +16,11 @@ runSandboxInstanceStoreConformance('SQLite', () => sqliteInstanceStore(openDatab
 let alive: Set<string>
 let created: number
 let destroyFails: boolean
-let work: WorkStore
+let bucket: Bucket
+let attached: Array<string>
 beforeEach(() => {
-  work = workStore(mkdtempSync(join(tmpdir(), 'work-')))
+  bucket = memoryBucket()
+  attached = []
   alive = new Set()
   created = 0
   destroyFails = false
@@ -53,15 +53,23 @@ function fake(name: ProviderId): SandboxProvider {
   }
 }
 
+/** 挂载换成假的，只记给谁挂过 */
+const mounts = {
+  attach: async ({ id }: SandboxHandle, threadId: string) => void attached.push(`${id} ${threadId}`),
+  settle: async () => 0,
+}
+const service = (db = openDatabase(':memory:'), open = fake) =>
+  machineService(db, workStore(db, bucket), mounts, open)
+
 test('同一条对话一直用同一台，服务重启后也是', async () => {
   const db = openDatabase(':memory:')
-  const first = await machineService(db, work, fake).open('t1', 'sprites')
-  expect((await machineService(db, work, fake).open('t1', 'sprites')).id).toBe(first.id)
+  const first = await service(db).open('t1', 'sprites')
+  expect((await service(db).open('t1', 'sprites')).id).toBe(first.id)
   expect(created).toBe(1)
 })
 
 test('换一家、换一条对话都是另一台，换回来还是原来那台', async () => {
-  const machines = machineService(openDatabase(':memory:'), work, fake)
+  const machines = service()
   const sprites = await machines.open('t1', 'sprites')
   const e2b = await machines.open('t1', 'e2b')
   const other = await machines.open('t2', 'sprites')
@@ -70,25 +78,28 @@ test('换一家、换一条对话都是另一台，换回来还是原来那台',
   expect(machines.status('t1', 'e2b').sandboxId).toBe(e2b.id)
 })
 
-test('机器自己没了就重新建一台', async () => {
-  const machines = machineService(openDatabase(':memory:'), work, fake)
+test('机器自己没了就重新建一台，还是挂同一条对话的工作区', async () => {
+  const db = openDatabase(':memory:')
+  const machines = service(db)
+  await bucket.put('work/t1/files/a.txt', '甲')
   const first = await machines.open('t1', 'e2b')
   alive.delete(first.id)
   const second = await machines.open('t1', 'e2b')
   expect(second.id).not.toBe(first.id)
   expect(machines.status('t1', 'e2b').sandboxId).toBe(second.id)
-  expect((await work.events('t1')).map((e) => e.kind)).toEqual(['started', 'lost', 'started'])
+  expect(attached).toEqual([`${first.id} t1`, `${second.id} t1`])
+  expect(workStore(db, bucket).events('t1').map((e) => e.kind)).toEqual(['restored', 'lost', 'restored'])
 })
 
 test('同时要机器也只建一台', async () => {
-  const machines = machineService(openDatabase(':memory:'), work, fake)
+  const machines = service()
   const [a, b] = await Promise.all([machines.open('t1', 'sprites'), machines.open('t1', 'sprites')])
   expect(a.id).toBe(b.id)
   expect(alive.size).toBe(1)
 })
 
 test('删机器没成功时登记还在，之后能再删', async () => {
-  const machines = machineService(openDatabase(':memory:'), work, fake)
+  const machines = service()
   await machines.open('t1', 'e2b')
   destroyFails = true
   await expect(machines.destroy('t1', 'e2b')).rejects.toThrow('网络断了')
@@ -115,17 +126,15 @@ test('查不到机器的情况时不另开一台', async () => {
     },
   })
   const db = openDatabase(':memory:')
-  await machineService(db, work, fake).open('t1', 'sprites')
-  await expect(machineService(db, work, flaky).open('t1', 'sprites')).rejects.toThrow('断网')
+  await service(db).open('t1', 'sprites')
+  await expect(service(db, flaky).open('t1', 'sprites')).rejects.toThrow('断网')
   expect(created).toBe(1)
 })
 
-test('看一眼不会开机器', async () => {
-  const machines = machineService(openDatabase(':memory:'), work, fake)
-  expect(await machines.peek('t1', 'e2b')).toBeNull()
-  const { id } = await machines.open('t1', 'e2b')
-  expect((await machines.peek('t1', 'e2b'))?.id).toBe(id)
-  alive.delete(id)
-  expect(await machines.peek('t1', 'e2b')).toBeNull()
-  expect(created).toBe(1)
+test('干活时写进 R2 的变化会记下来', async () => {
+  const db = openDatabase(':memory:')
+  const machines = service(db)
+  const handle = await machines.open('t1', 'e2b')
+  await machines.working('t1', 'e2b', handle, () => bucket.put('work/t1/files/a.txt', '甲'))
+  expect(workStore(db, bucket).events('t1')[0]).toMatchObject({ kind: 'saved', changed: 1, files: 1 })
 })

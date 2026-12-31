@@ -5,9 +5,10 @@
  * @tanstack/ai-sandbox-sprites 1.1.0 还在用老的，会得到 409 unsupported_on_sprites_2。
  * 这里换掉这三处：读和列改成跑命令，恢复直接调新接口。
  *
- * 另外两处和官方不同，官方包跟上以后也要留着：
+ * 另外三处和官方不同，官方包跟上以后也要留着：
  * - 名字带随机尾巴。机器断了马上重开时，老名字可能还没释放。
  * - resume 只有在确实没有这台（404）时才说没有。官方把断网也当成没有，会误开新机器，丢下老的继续计费。
+ * - 写工作区里的文件要绕一下：/workspace 是挂载的 R2，官方接口写不进去。
  */
 import { randomUUID } from 'node:crypto'
 import { spritesSandbox } from '@tanstack/ai-sandbox-sprites'
@@ -45,6 +46,18 @@ function adapt(handle: SandboxHandle): SandboxHandle {
         path: `${path.replace(/\/$/, '')}/${entry.slice(1)}`,
         type: entry[0] === 'd' ? ('dir' as const) : ('file' as const),
       }))
+  }
+  // 它的写文件接口写不进挂载盘（500），先写到 /tmp 再搬。搬完要用 root 删，那份是 root 的
+  const write = handle.fs.write.bind(handle.fs)
+  handle.fs.write = async (path, data, options) => {
+    const target = real(path)
+    if (!target.startsWith(`${SPRITES_ROOT}/`)) return write(path, data, options)
+    const draft = `/tmp/lab-${randomUUID()}`
+    await write(draft, data, options)
+    await output(
+      `cat ${draft} > ${quote(target)}; code=$?; sudo -n rm -f ${draft}; exit $code`,
+      options?.signal,
+    )
   }
   return handle
 }

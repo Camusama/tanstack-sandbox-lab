@@ -2,38 +2,21 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { APPROVAL_MODES, PROVIDER_IDS, STORE_FILES } from '../lib/types'
-import type { WorkState } from '../lib/types'
+import type { StoreState, WorkState } from '../lib/types'
 import { runCommand } from '../machines/commands.server'
-import { describeRecovery, MachineLost, workspaceFiles } from '../machines/machines.server'
+import { describeRecovery, MachineLost } from '../machines/machines.server'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { providerInfo } from '../machines/providers.server'
-import { attachStore, proveStore } from '../machines/store-mount.server'
 import { lab, requireIdle, requireThread } from './lab.server'
 
 const threadId = z.object({ threadId: z.string() })
 const filePath = threadId.extend({ path: z.string().max(1000) })
 
-/** 要跑命令的机器：开好，并且接上最新的固定存储 */
-async function readyMachine(id: string) {
-  const { provider } = requireThread(id)
-  const handle = await lab().machines.open(id, provider)
-  await attachStore(handle, lab().store)
-  return handle
-}
-
-/** 看文件不开机。页面刷新列表时要是顺手开了，刚删掉的机器就又回来了 */
-async function filesOf(id: string) {
-  const { provider } = requireThread(id)
-  const handle = await lab().machines.peek(id, provider)
-  if (!handle) throw new Error('机器没在。存过的文件在固定存储里，换上新机器就放回来')
-  return workspaceFiles(handle, provider)
-}
-
-/** 在页面上直接动机器：改了什么都存进固定存储；中途断了就换一台，把文件放回去 */
+/** 在页面上直接动机器。中途断了就换一台，重新挂上固定存储 */
 async function change<T>(id: string, task: (handle: SandboxHandle) => Promise<T>): Promise<T> {
   const { provider } = requireThread(id)
   const { machines } = lab()
-  const handle = await readyMachine(id)
+  const handle = await machines.open(id, provider)
   try {
     return await machines.working(id, provider, handle, () => task(handle))
   } catch (error) {
@@ -43,10 +26,8 @@ async function change<T>(id: string, task: (handle: SandboxHandle) => Promise<T>
   }
 }
 
-const changeFiles = (id: string, task: (files: ReturnType<typeof workspaceFiles>) => Promise<unknown>) =>
-  change(id, async (handle) => {
-    await task(workspaceFiles(handle, requireThread(id).provider))
-  })
+/** 页面上看文件、改文件直接对 R2，不用开机器 */
+const filesOf = (id: string) => lab().work.files(requireThread(id).id)
 
 // ---- 对话 ----
 
@@ -86,12 +67,12 @@ export const deleteThread = createServerFn({ method: 'POST' })
 
 // ---- 固定存储 ----
 
-export const getStore = createServerFn().handler(async () => ({
-  root: lab().store.root,
+export const getStore = createServerFn().handler(async (): Promise<StoreState> => ({
+  ...lab().place,
   files: await lab().store.list(),
 }))
 
-/** 工作文件存到哪一步了、机器断过没有、从哪恢复的。只读固定存储，不碰机器 */
+/** R2 里现在有哪些工作文件、机器断过没有、怎么接上的。不碰机器 */
 export const getWork = createServerFn()
   .validator(threadId)
   .handler(async ({ data }): Promise<WorkState> => {
@@ -99,7 +80,7 @@ export const getWork = createServerFn()
     const { work } = lab()
     return {
       save: await work.latest(data.threadId),
-      events: await work.events(data.threadId),
+      events: work.events(data.threadId),
     }
   })
 
@@ -115,7 +96,7 @@ export const checkStore = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
     const { provider } = requireThread(data.threadId)
-    return proveStore(await lab().machines.open(data.threadId, provider), lab().store)
+    return lab().mounts.prove(await lab().machines.open(data.threadId, provider))
   })
 
 // ---- 机器 ----
@@ -143,7 +124,8 @@ export const getMachine = createServerFn()
 export const startMachine = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
-    await readyMachine(data.threadId)
+    const { provider } = requireThread(data.threadId)
+    await lab().machines.open(data.threadId, provider)
   })
 
 export const destroyMachine = createServerFn({ method: 'POST' })
@@ -164,7 +146,7 @@ export const interruptMachine = createServerFn({ method: 'POST' })
 
 export const execCommand = createServerFn({ method: 'POST' })
   .validator(threadId.extend({ command: z.string().trim().min(1).max(20_000) }))
-  .handler(async ({ data }) => 
+  .handler(async ({ data }) =>
     change(data.threadId, (handle) => runCommand(handle, data.command)),
   )
 
@@ -196,24 +178,24 @@ export const restoreCheckpoint = createServerFn({ method: 'POST' })
 
 export const listFiles = createServerFn()
   .validator(filePath)
-  .handler(async ({ data }) => (await filesOf(data.threadId)).list(data.path))
+  .handler(({ data }) => filesOf(data.threadId).list(data.path))
 
 export const readFile = createServerFn()
   .validator(filePath)
-  .handler(async ({ data }) => (await filesOf(data.threadId)).read(data.path))
+  .handler(({ data }) => filesOf(data.threadId).read(data.path))
 
 export const writeFile = createServerFn({ method: 'POST' })
   .validator(filePath.extend({ content: z.string().max(512 * 1024) }))
-  .handler(async ({ data }) => changeFiles(data.threadId, (files) => files.write(data.path, data.content)))
+  .handler(({ data }) => filesOf(data.threadId).write(data.path, data.content))
 
 export const makeDirectory = createServerFn({ method: 'POST' })
   .validator(filePath)
-  .handler(async ({ data }) => changeFiles(data.threadId, (files) => files.mkdir(data.path)))
+  .handler(({ data }) => filesOf(data.threadId).mkdir(data.path))
 
 export const renameFile = createServerFn({ method: 'POST' })
   .validator(filePath.extend({ to: z.string().max(1000) }))
-  .handler(async ({ data }) => changeFiles(data.threadId, (files) => files.rename(data.path, data.to)))
+  .handler(({ data }) => filesOf(data.threadId).rename(data.path, data.to))
 
 export const removeFile = createServerFn({ method: 'POST' })
   .validator(filePath)
-  .handler(async ({ data }) => changeFiles(data.threadId, (files) => files.remove(data.path)))
+  .handler(({ data }) => filesOf(data.threadId).remove(data.path))

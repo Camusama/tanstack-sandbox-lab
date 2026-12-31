@@ -51,7 +51,7 @@ async function post(request: Request): Promise<Response> {
       ...(params.parentRunId ? { parentRunId: params.parentRunId } : {}),
       ...(params.resume ? { resume: params.resume } : {}),
       systemPrompts: [systemPrompt(thread, await store.list())],
-      tools: machineTools(thread, machines, store, run.controller.signal),
+      tools: machineTools(thread, machines, run.controller.signal),
       agentLoopStrategy: maxIterations(40),
       abortController: run.controller,
       middleware: [

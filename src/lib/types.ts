@@ -55,9 +55,11 @@ export interface Checkpoint {
 
 export const WORKSPACE = '/workspace'
 
-/** 固定存储里的两个文件。它们不属于任何机器，机器里只看得到只读的一份。 */
+/** 固定存储在 Cloudflare R2。人设和记忆不属于任何机器，机器里只读地挂着。 */
 export const STORE_FILES = ['Personal.md', 'Memory.md'] as const
 export type StoreFileName = (typeof STORE_FILES)[number]
+/** 在桶里的哪个目录 */
+export const STORE_PREFIX = 'profile/'
 /** 机器里挂在哪 */
 export const STORE_MOUNT = '/store'
 export const STORE_FILE_LIMIT = 64 * 1024
@@ -82,49 +84,48 @@ export interface StoreProof {
     /** 机器拒绝写入时的原话 */
     refusal: string
   }>
+  /** 绕开挂载，拿机器里的钥匙直接写 R2 */
+  direct: { writable: boolean; refusal: string }
 }
 
-/**
- * 工作文件：一条对话在 /workspace 里做出来的东西，也存进固定存储。
- * 机器断了，新机器从这里把文件放回来接着做。
- */
-export const WORK_SAVE_SECONDS = 5
-export const WORK_FILE_LIMIT = 5 * 1024 * 1024
-export const WORK_TOTAL_LIMIT = 100 * 1024 * 1024
-export const WORK_COUNT_LIMIT = 3000
-/** 能重新装出来的，不存 */
-export const WORK_IGNORED = ['node_modules', '.venv', 'venv', '__pycache__', '.cache']
+/** 命令跑着的时候，每隔几秒看一眼 R2 里多了什么 */
+export const WORK_LOOK_SECONDS = 5
+/** 页面上最多列多少个文件 */
+export const WORK_SHOWN = 200
 
-export interface WorkFile {
-  path: string
-  size: number
-  mode: string
-  hash: string
-}
-
-/** 某一刻整个工作区的样子 */
+/** 一条对话的 /workspace 就是 R2 里的一个目录，这是它现在的样子 */
 export interface WorkSave {
-  id: string
+  /** 最后一个文件是什么时候写进去的 */
   at: number
-  provider: ProviderId
-  sandboxId: string
-  files: Array<WorkFile>
-  /** 没存的文件和原因 */
-  skipped: Array<{ path: string; reason: string }>
+  count: number
+  size: number
+  /** 前 WORK_SHOWN 个 */
+  files: Array<{ path: string; size: number }>
 }
 
-export type WorkEvent = { at: number; provider: ProviderId; sandboxId: string } & (
-  | { kind: 'started' }
-  /** during：命令还在跑的时候存的 */
-  | { kind: 'saved'; changed: number; removed: number; files: number; during: boolean }
-  | { kind: 'failed'; message: string }
-  | { kind: 'lost' }
-  | { kind: 'restored'; files: number; savedAt: number; savedOn: string }
-  | { kind: 'deleted' }
+export type WorkEvent = { at: number } & (
+  | ({ provider: ProviderId; sandboxId: string } & (
+      | { kind: 'started' }
+      /** during：命令还在跑的时候看到的 */
+      | { kind: 'saved'; changed: number; removed: number; files: number; during: boolean }
+      | { kind: 'failed'; message: string }
+      | { kind: 'lost' }
+      | { kind: 'restored'; files: number; savedAt: number }
+      | { kind: 'deleted' }
+    ))
+  /** 在页面上直接改的，没经过机器 */
+  | { kind: 'edited'; path: string }
 )
 
 export interface WorkState {
   save: WorkSave | null
   /** 新的在前 */
   events: Array<WorkEvent>
+}
+
+export interface StoreState {
+  bucket: string
+  /** 桶里的目录，平时是空的 */
+  prefix: string
+  files: Array<StoreFile>
 }

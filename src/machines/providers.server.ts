@@ -3,6 +3,7 @@ import { e2bSandbox } from '@tanstack/ai-sandbox-e2b'
 import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import { Sandbox as E2B } from 'e2b'
 import type { ProviderId, ProviderInfo } from '../lib/types'
+import { R2_ENV } from '../store/r2.server'
 import { restoreSprite, sprites, SPRITES_ROOT } from './sprites.server'
 
 const env = (name: string) => process.env[name]?.trim() ?? ''
@@ -20,7 +21,7 @@ interface ProviderEntry extends Omit<ProviderInfo, 'id' | 'missing'> {
 const PROVIDERS: Record<ProviderId, ProviderEntry> = {
   sprites: {
     label: 'Sprites',
-    hint: '云端整机，闲置会睡，文件一直留在它自己的盘上',
+    hint: '云端整机，闲置会睡，装过的软件一直在',
     needs: ['SPRITES_API_KEY'],
     previewPort: 8080,
     root: SPRITES_ROOT,
@@ -32,7 +33,7 @@ const PROVIDERS: Record<ProviderId, ProviderEntry> = {
   },
   e2b: {
     label: 'E2B',
-    hint: '云端微型虚拟机，闲置 10 分钟暂停，文件和内存都保留',
+    hint: '云端微型虚拟机，闲置 10 分钟暂停，软件和内存都保留',
     needs: ['E2B_API_KEY'],
     previewPort: null,
     root: '/home/user/workspace',
@@ -50,7 +51,7 @@ const PROVIDERS: Record<ProviderId, ProviderEntry> = {
 }
 
 function missing(id: ProviderId): string {
-  const names = PROVIDERS[id].needs.filter((name) => !env(name))
+  const names = [...PROVIDERS[id].needs, ...R2_ENV].filter((name) => !env(name))
   return names.length ? `.env 里还没填 ${names.join('、')}` : ''
 }
 

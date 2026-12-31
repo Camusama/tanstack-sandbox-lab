@@ -1,58 +1,45 @@
 /**
- * 固定存储：Personal.md 和 Memory.md 的唯一正本。
+ * 固定存储：Personal.md 和 Memory.md 的唯一正本，在 R2 的 profile/ 下。
  *
- * 正本在本机磁盘上，由这个服务保管，机器开没开、删没删都不影响它。
- * 只有页面能改（server/functions.ts 的 saveStoreFile）。机器和 agent 都拿不到写它的办法：
- * 机器里只有一份只读的拷贝，这两个文件的方向永远是从这里到机器，没有任何代码从机器往回取。
+ * 只有页面能改（server/functions.ts 的 saveStoreFile），用的是只留在这个服务里的主钥匙。
+ * 机器把 profile/ 只读地挂在 /store，手里的钥匙也只有读的权限，见 machines/mounts.server.ts。
  * 任务做出来的文件是另一块，在 work-store.server.ts。
  */
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { STORE_FILE_LIMIT, STORE_FILES } from '../lib/types'
+import { STORE_FILE_LIMIT, STORE_FILES, STORE_PREFIX } from '../lib/types'
 import type { StoreFile, StoreFileName } from '../lib/types'
+import type { Bucket } from './r2.server'
 
-const hash = (text: string) => createHash('sha256').update(text).digest('hex')
+const hash = (body: string | Uint8Array) => createHash('sha256').update(body).digest('hex')
 
-export const storeDir = () => resolve(process.env.STORE_DIR?.trim() || 'data/store')
-
-export function fixedStore(dir = storeDir()) {
-  const root = resolve(dir)
-
-  const read = async (name: StoreFileName): Promise<StoreFile> => {
-    try {
-      const path = join(root, name)
-      const [content, info] = await Promise.all([readFile(path, 'utf8'), stat(path)])
-      return { name, content, version: hash(content), updatedAt: info.mtimeMs }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      return { name, content: '', version: hash(''), updatedAt: null }
+export function fixedStore(bucket: Bucket) {
+  const load = async (name: StoreFileName): Promise<{ file: StoreFile; etag: string | null }> => {
+    const found = await bucket.get(STORE_PREFIX + name)
+    return {
+      etag: found?.etag ?? null,
+      file: {
+        name,
+        content: found?.body.toString('utf8') ?? '',
+        version: hash(found?.body ?? ''),
+        updatedAt: found?.updatedAt ?? null,
+      },
     }
   }
-
-  let saving: Promise<unknown> = Promise.resolve()
+  const read = async (name: StoreFileName) => (await load(name)).file
 
   return {
-    root,
     read,
     list: () => Promise.all(STORE_FILES.map(read)),
 
     /** baseVersion 是打开编辑时的版本，对不上说明别处改过，不覆盖 */
-    save(name: StoreFileName, content: string, baseVersion: string): Promise<StoreFile> {
-      const work = saving.then(async () => {
-        if (Buffer.byteLength(content) > STORE_FILE_LIMIT)
-          throw new Error(`${name} 超过 ${STORE_FILE_LIMIT / 1024} KB，存不下`)
-        if ((await read(name)).version !== baseVersion)
-          throw new Error('这个文件在别处已经改过。把你的改动复制走，重新打开再改')
-        await mkdir(root, { recursive: true })
-        // 先写旁边再换名，中途断电也不会留下半个文件
-        const draft = join(root, `.${name}.tmp`)
-        await writeFile(draft, content)
-        await rename(draft, join(root, name))
-        return read(name)
-      })
-      saving = work.catch(() => undefined)
-      return work
+    async save(name: StoreFileName, content: string, baseVersion: string): Promise<StoreFile> {
+      if (Buffer.byteLength(content) > STORE_FILE_LIMIT)
+        throw new Error(`${name} 超过 ${STORE_FILE_LIMIT / 1024} KB，存不下`)
+      const { file, etag } = await load(name)
+      // 看完到写进去之间又被改过的话，R2 按 etag 拒绝
+      if (file.version !== baseVersion || !(await bucket.put(STORE_PREFIX + name, content, etag)))
+        throw new Error('这个文件在别处已经改过。把你的改动复制走，重新打开再改')
+      return read(name)
     },
   }
 }

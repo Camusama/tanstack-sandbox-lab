@@ -6,16 +6,15 @@ import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { defineSandbox, defineWorkspace } from '@tanstack/ai-sandbox'
 import type { SandboxEnsureContext, SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
-import { PROVIDER_IDS } from '../lib/types'
-import { WORK_SAVE_SECONDS } from '../lib/types'
+import { PROVIDER_IDS, WORK_LOOK_SECONDS } from '../lib/types'
 import type { Checkpoint, FileEntry, Machine, ProviderId, WorkSave } from '../lib/types'
 import { sqliteInstanceStore } from '../store/instances.server'
 import { checkpointStore } from '../store/threads.server'
 import type { WorkStore } from '../store/work-store.server'
+import type { MachineMounts } from './mounts.server'
 import { workspacePath } from './paths'
 import { localPreview } from './preview-proxy.server'
 import { checkpointsOutliveMachine, providerEntry, providerRoot } from './providers.server'
-import { restoreWork, saveWork } from './work-sync.server'
 
 const READ_LIMIT = 512 * 1024
 
@@ -29,7 +28,7 @@ export class MachineLost extends Error {
   }
 }
 
-/** 这次拿到的是新机器，里面的文件是从固定存储放回来的 */
+/** 这次拿到的是新机器，/workspace 重新挂上了固定存储 */
 export interface Recovery {
   lost: boolean
   save: WorkSave | null
@@ -40,8 +39,8 @@ export function describeRecovery({ lost, save }: Recovery): string {
   return [
     lost ? '原来的机器断了，已经换了一台新的。' : '这是一台新开的机器。',
     save
-      ? `从固定存储放回了 ${save.files.length} 个文件，是 ${time} 存的，那之后的改动没有了。`
-      : '固定存储里还没存过这条对话的文件，工作区是空的。',
+      ? `工作区就在固定存储里，已经挂上，${save.count} 个文件都在，最后一个是 ${time} 写进去的。`
+      : '固定存储里还没有这条对话的文件，工作区是空的。',
     '装过的软件和起过的服务也都没有了。',
   ].join('')
 }
@@ -51,6 +50,7 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 export function machineService(
   db: DatabaseSync,
   work: WorkStore,
+  mounts: Pick<MachineMounts, 'attach' | 'settle'>,
   openProvider: OpenProvider = (id) => providerEntry(id).open(),
 ) {
   const instances = sqliteInstanceStore(db)
@@ -77,17 +77,18 @@ export function machineService(
       .prepare('SELECT * FROM sandbox_instances WHERE thread_id = ? AND provider = ?')
       .get(threadId, provider)
 
-  const isReady = (sandboxId: string) =>
-    Boolean(db.prepare('SELECT 1 FROM ready_machines WHERE sandbox_id = ?').get(sandboxId))
-  const markReady = (sandboxId: string) =>
-    db.prepare('INSERT OR IGNORE INTO ready_machines VALUES (?)').run(sandboxId)
+  const forgetCheckpoints = async (threadId: string, provider: ProviderId) => {
+    for (const { snapshotId, id } of checkpoints.list(threadId, provider)) {
+      // 断掉的 Sprites 存档已经跟着机器没了，只有 E2B 的要单独删
+      await providerEntry(provider).deleteSnapshot?.(snapshotId)
+      await work.dropCopy(threadId, id)
+    }
+    checkpoints.clear(threadId, provider)
+  }
 
   const opening = new Map<string, Promise<unknown>>()
 
-  /**
-   * 取这条对话的机器，没有就建。新机器先从固定存储把文件放回去才算准备好：
-   * 没准备好的机器不会被用，也不会被存，免得拿空的工作区盖掉存好的。
-   */
+  /** 取这条对话的机器，没有就建。R2 挂好了才算能用，每次都核对 */
   const prepare = (
     threadId: string,
     provider: ProviderId,
@@ -99,28 +100,27 @@ export function machineService(
       const sandbox = definition(provider)
       const known = record(threadId, provider)?.provider_sandbox_id
       const existing = known ? await sandbox.ensureExisting(context(threadId, signal)) : null
-      if (existing && isReady(existing.id)) return { handle: existing, recovery: null }
-
-      const lost = Boolean(known) && !existing
-      if (lost) {
-        await work.note(threadId, { kind: 'lost', provider, sandboxId: String(known) })
-        // Sprites 的存档在机器自己身上，跟着一起没了
-        if (!checkpointsOutliveMachine(provider)) checkpoints.clear(threadId, provider)
+      if (existing) {
+        try {
+          await mounts.attach(existing, threadId, providerRoot(provider))
+          return { handle: existing, recovery: null }
+        } catch (error) {
+          if (!(await isDead(provider, existing.id))) throw error
+        }
       }
-      const handle = existing ?? (await sandbox.ensure(context(threadId, signal)))
-      const save = await work.latest(threadId)
+
+      const lost = Boolean(known)
+      if (lost) {
+        work.note(threadId, { kind: 'lost', provider, sandboxId: String(known) })
+        // Sprites 的存档在机器自己身上，跟着一起没了
+        if (!checkpointsOutliveMachine(provider)) await forgetCheckpoints(threadId, provider)
+      }
+      const handle = await sandbox.ensure(context(threadId, signal))
+      await mounts.attach(handle, threadId, providerRoot(provider))
+      const save = await work.latest(threadId, true)
       const where = { provider, sandboxId: handle.id }
-      if (save) {
-        await restoreWork(handle, work, threadId, save)
-        await work.note(threadId, {
-          kind: 'restored',
-          ...where,
-          files: save.files.length,
-          savedAt: save.at,
-          savedOn: save.sandboxId,
-        })
-      } else await work.note(threadId, { kind: 'started', ...where })
-      markReady(handle.id)
+      if (save) work.note(threadId, { kind: 'restored', ...where, files: save.count, savedAt: save.at })
+      else work.note(threadId, { kind: 'started', ...where })
       return { handle, recovery: lost || save ? { lost, save } : null }
     })
     opening.set(slot, next.catch(() => undefined))
@@ -130,11 +130,10 @@ export function machineService(
   const open = async (threadId: string, provider: ProviderId, signal?: AbortSignal) =>
     (await prepare(threadId, provider, signal)).handle
 
-  /** 只看不开：没有机器、断了、还没准备好都返回 null */
-  const peek = async (threadId: string, provider: ProviderId) => {
-    if (!record(threadId, provider)) return null
-    const handle = await definition(provider).ensureExisting(context(threadId))
-    return handle && isReady(handle.id) ? handle : null
+  /** 等机器写的都传进 R2，没传完就不往下做 */
+  const flush = async (handle: SandboxHandle) => {
+    const left = await mounts.settle(handle, 60)
+    if (left) throw new Error(`还有 ${left} 个文件没传进 R2，等一会儿再试`)
   }
 
   /** 刚删掉的机器有一两秒还查得到，所以连着看几次；一直说不清就当它还在 */
@@ -154,8 +153,8 @@ export function machineService(
   }
 
   /**
-   * 在机器上干一件会改文件的事。干的时候每隔几秒存一次，干完再存一次。
-   * 机器中途没了就抛 MachineLost，不会一直等一个不会回来的命令。
+   * 在机器上干一件会改文件的事。文件由挂载程序自己往 R2 传，这里隔几秒看一眼传上去了什么，
+   * 干完等它传完再返回。机器中途没了就抛 MachineLost，不会一直等一个不会回来的命令。
    */
   const working = async <T>(
     threadId: string,
@@ -163,22 +162,22 @@ export function machineService(
     handle: SandboxHandle,
     task: () => Promise<T>,
   ): Promise<T> => {
-    const save = async (during: boolean) => {
-      try {
-        await saveWork(handle, work, threadId, provider, during)
-      } catch (error) {
-        if (await isDead(provider, handle.id)) throw new MachineLost()
-        const message = error instanceof Error ? error.message : String(error)
-        await work.note(threadId, { kind: 'failed', provider, sandboxId: handle.id, message })
-      }
-    }
+    const where = { provider, sandboxId: handle.id }
+    const failed = (error: unknown) =>
+      work.note(threadId, {
+        kind: 'failed',
+        ...where,
+        message: error instanceof Error ? error.message : String(error),
+      })
+    // 先记住现在有什么，后面才比得出变化
+    await work.latest(threadId).catch(failed)
 
     let finished = false
     let wake = () => {}
     const watch = (async () => {
       while (!finished) {
         await Promise.race([
-          pause(WORK_SAVE_SECONDS * 1000),
+          pause(WORK_LOOK_SECONDS * 1000),
           new Promise<void>((done) => (wake = done)),
         ])
         if (finished) return
@@ -187,7 +186,7 @@ export function machineService(
           .resume({ id: handle.id })
           .catch(() => undefined)
         if (alive === null) throw new MachineLost()
-        await save(true)
+        await work.record(threadId, where, true).catch(failed)
       }
     })()
     const lost = new Promise<never>((_, reject) => watch.catch(reject))
@@ -203,7 +202,14 @@ export function machineService(
     wake()
     if ('error' in outcome && outcome.error instanceof MachineLost) throw outcome.error
     await watch
-    await save(false)
+    try {
+      const left = await mounts.settle(handle, 20)
+      if (left) failed(`还有 ${left} 个文件在往 R2 传，传完之前机器断了会丢`)
+      await work.record(threadId, where, false)
+    } catch (error) {
+      if (await isDead(provider, handle.id)) throw new MachineLost()
+      failed(error)
+    }
     if ('error' in outcome) throw outcome.error
     return outcome.value
   }
@@ -220,28 +226,28 @@ export function machineService(
 
   const destroy = async (threadId: string, provider: ProviderId) => {
     if (record(threadId, provider)) await definition(provider).destroy(context(threadId))
-    for (const { snapshotId } of checkpoints.list(threadId, provider))
-      await providerEntry(provider).deleteSnapshot?.(snapshotId)
-    checkpoints.clear(threadId, provider)
+    await forgetCheckpoints(threadId, provider)
   }
 
   return {
     open,
     prepare,
-    peek,
     working,
     status,
     destroy,
 
-    /** 人主动删机器：先把最后的样子存下来 */
+    /** 人主动删机器：先等最后写的文件传完 */
     async retire(threadId: string, provider: ProviderId) {
       const row = record(threadId, provider)
       if (!row) return
       const sandboxId = String(row.provider_sandbox_id)
       const handle = await openProvider(provider).resume({ id: sandboxId })
-      if (handle && isReady(sandboxId)) await saveWork(handle, work, threadId, provider, false)
+      if (handle) {
+        await mounts.attach(handle, threadId, providerRoot(provider))
+        await flush(handle)
+      }
       await destroy(threadId, provider)
-      await work.note(threadId, { kind: 'deleted', provider, sandboxId })
+      work.note(threadId, { kind: 'deleted', provider, sandboxId })
     },
 
     /**
@@ -278,11 +284,19 @@ export function machineService(
         createdAt,
       })),
 
+    /** 机器存一份快照，工作文件在 R2 里另存一份：它们不在机器的盘上，快照里没有 */
     async checkpoint(threadId: string, provider: ProviderId, label: string) {
       const handle = await open(threadId, provider)
       if (!handle.snapshot) throw new Error(`${providerEntry(provider).label} 不支持存档`)
-      const { id } = await handle.snapshot(label)
-      checkpoints.add(threadId, provider, id, label)
+      await flush(handle)
+      const id = randomUUID()
+      try {
+        await work.keep(threadId, id)
+        checkpoints.add(id, threadId, provider, (await handle.snapshot(label)).id, label)
+      } catch (error) {
+        await work.dropCopy(threadId, id).catch(() => undefined)
+        throw error
+      }
     },
 
     async restore(threadId: string, provider: ProviderId, checkpointId: string) {
@@ -291,24 +305,23 @@ export function machineService(
       if (!saved || !restore) throw new Error('这个存档不存在')
       const sandbox = definition(provider)
       const handle = await open(threadId, provider)
+      await flush(handle)
       const restored = await restore(handle, saved.snapshotId)
-      if (restored.id !== handle.id) {
-        const key = sandbox.key(context(threadId))
+      if (restored.id !== handle.id)
         await instances.upsert({
-          key,
+          key: sandbox.key(context(threadId)),
           provider,
           providerSandboxId: restored.id,
           threadId,
           updatedAt: Date.now(),
         })
-        markReady(restored.id)
-      }
-      await saveWork(restored, work, threadId, provider, false)
+      await work.bringBack(threadId, saved.id)
+      await mounts.attach(restored, threadId, providerRoot(provider), true)
     },
   }
 }
 
-/** 文件操作，路径一律先收进 /workspace */
+/** agent 的文件操作，经过机器，路径一律先收进 /workspace */
 export function workspaceFiles(handle: SandboxHandle, provider: ProviderId) {
   const at = (path: string) => workspacePath(path, providerRoot(provider))
   return {
@@ -329,13 +342,6 @@ export function workspaceFiles(handle: SandboxHandle, provider: ProviderId) {
       const target = at(path)
       await handle.fs.mkdir(target.slice(0, target.lastIndexOf('/')))
       await handle.fs.write(target, content)
-    },
-    mkdir: (path: string) => handle.fs.mkdir(at(path)),
-    rename: (from: string, to: string) => handle.fs.rename(at(from), at(to)),
-    async remove(path: string) {
-      const target = at(path)
-      if (target === at('.')) throw new Error('不能删掉整个工作区')
-      await handle.fs.remove(target)
     },
   }
 }
