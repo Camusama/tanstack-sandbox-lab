@@ -17,17 +17,47 @@ export function clip(text: string, limit = OUTPUT_LIMIT): { text: string; trunca
   }
 }
 
+/** 和 exec 一样等到结束，只是中途就把标准错误一行一行交出去 */
+const streamed =
+  (handle: SandboxHandle, onLine: (line: string) => void): SandboxHandle['process']['exec'] =>
+  async (command, options) => {
+    const child = await handle.process.spawn(command, options)
+    const collect = async (stream: AsyncIterable<string>, each?: (line: string) => void) => {
+      let all = ''
+      let rest = ''
+      for await (const chunk of stream) {
+        all += chunk
+        if (!each) continue
+        const lines = (rest + chunk).split('\n')
+        rest = lines.pop()!
+        lines.forEach(each)
+      }
+      if (each && rest) each(rest)
+      return all
+    }
+    const [stdout, stderr, exitCode] = await Promise.all([collect(child.stdout), collect(child.stderr, onLine), child.wait()])
+    return { stdout, stderr, exitCode }
+  }
+
 /**
  * 时限由机器里的 timeout 执行，不靠本机断开连接，本机这边断了也停得下来。
  */
 export async function runCommand(
   handle: SandboxHandle,
   command: string,
-  options: { timeoutS?: number; signal?: AbortSignal; env?: Record<string, string> } = {},
+  options: {
+    timeoutS?: number
+    signal?: AbortSignal
+    env?: Record<string, string>
+    /** 标准错误来一行交一行，命令还没跑完就能看到 */
+    onLine?: (line: string) => void
+  } = {},
 ): Promise<CommandResult> {
   const timeoutS = Math.min(Math.max(1, Math.round(options.timeoutS ?? 120)), MAX_TIMEOUT_S)
   const started = Date.now()
-  const result = await handle.process.exec(
+  const { onLine } = options
+  const run = onLine ? streamed(handle, onLine) : handle.process.exec
+  const result = await run(
     `timeout -k 5 ${timeoutS} bash -c ${quote(command)}`,
     { cwd: WORKSPACE, ...(options.env ? { env: options.env } : {}), ...(options.signal ? { signal: options.signal } : {}) },
   )

@@ -10,8 +10,8 @@ import { filter } from '@tanstack/ai-skills'
 import type { SkillSource } from '@tanstack/ai-skills'
 import { skillDirectory } from '@tanstack/ai-skills/node'
 import { PROVIDER_IDS, SLASH } from '../lib/types'
-import type { CommandResult, ProviderId, SkillInfo } from '../lib/types'
-import { quote, runCommand } from '../machines/commands.server'
+import type { CommandResult, ProviderId, SkillInfo, SkillProgress } from '../lib/types'
+import { clip, quote, runCommand } from '../machines/commands.server'
 import { hasModelKey, modelEnv } from '../machines/model-access.server'
 import { providerInfo } from '../machines/providers.server'
 
@@ -89,11 +89,23 @@ async function install(source: SkillSource, handle: SandboxHandle, name: string)
   return target
 }
 
+/** 脚本往标准错误写 `::progress {"items":[…]}`，页面上就实时显示；写普通的字，页面显示最后一行 */
+const PROGRESS = '::progress '
+function readProgress(line: string): SkillProgress | null {
+  if (!line.startsWith(PROGRESS)) return line.trim() ? { line: line.trim().slice(0, 300) } : null
+  try {
+    const { items } = JSON.parse(line.slice(PROGRESS.length)) as SkillProgress
+    return Array.isArray(items) ? { items } : null
+  } catch {
+    return null
+  }
+}
+
 export async function runSkillScript(
   provider: ProviderId,
   handle: SandboxHandle,
   request: { skill: string; script: string; args: Array<string> },
-  options: { timeoutS?: number; signal?: AbortSignal } = {},
+  options: { timeoutS?: number; signal?: AbortSignal; onProgress?: (progress: SkillProgress) => void } = {},
   source: SkillSource = skills,
 ): Promise<CommandResult> {
   const { skill, script, args } = request
@@ -105,5 +117,20 @@ export async function runSkillScript(
   const { metadata } = (await source.list()).find(({ name }) => name === skill)!
   const folder = await install(source, handle, skill)
   const env = needsModel(metadata) ? await modelEnv(provider, handle) : {}
-  return runCommand(handle, [runner, `${folder}/${script}`, ...args].map(quote).join(' '), { ...options, env })
+  const { onProgress, ...rest } = options
+  const progress = (line: string) => {
+    const found = readProgress(line)
+    if (found) onProgress?.(found)
+  }
+  // 进度只给页面看，不进结果，模型不用读几百行
+  const keep: Array<string> = []
+  const result = await runCommand(handle, [runner, `${folder}/${script}`, ...args].map(quote).join(' '), {
+    ...rest,
+    env,
+    onLine(line) {
+      if (!line.startsWith(PROGRESS)) keep.push(line)
+      progress(line)
+    },
+  })
+  return { ...result, stderr: clip(keep.join('\n')).text }
 }

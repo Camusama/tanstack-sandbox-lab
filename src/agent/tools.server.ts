@@ -132,13 +132,17 @@ export function machineTools(
         timeoutSeconds: z.number().optional().describe(`最多等多少秒，默认 ${MAX_TIMEOUT_S}`),
       }),
       needsApproval,
-    }).server(async ({ skill, script, args, timeoutSeconds }) =>
+    }).server(async ({ skill, script, args, timeoutSeconds }, context) =>
       command((handle) =>
         runSkillScript(
           provider,
           handle,
           { skill, script, args: args ?? [] },
-          { signal, timeoutS: timeoutSeconds ?? MAX_TIMEOUT_S },
+          {
+            signal,
+            timeoutS: timeoutSeconds ?? MAX_TIMEOUT_S,
+            onProgress: (progress) => context?.emitCustomEvent('skill-progress', { ...progress }),
+          },
         ),
       ),
     ),

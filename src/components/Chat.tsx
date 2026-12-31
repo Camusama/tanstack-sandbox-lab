@@ -6,7 +6,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { fenceUrls } from '../lib/markdown'
 import { machineKey, threadsQuery } from '../lib/queries'
-import type { Thread } from '../lib/types'
+import type { SkillProgress, Thread } from '../lib/types'
 import { setApproval } from '../server/functions'
 import { SlashMenu, useSlash } from './SlashMenu'
 import { ToolCard } from './ToolCard'
@@ -19,13 +19,24 @@ const EXAMPLES = [
   '用一个脚本写 12 章的小故事，每 4 秒写一章存成一个文件，重跑时跳过写好的',
   '看看这台机器是什么系统，装了哪些语言',
   '写一个倒计时网页，跑起来给我网址',
+  '/game-arena 一只猫在躲陨石',
   '把这段整理成会议纪要：小李下周三前改完登录页；涨价没定，要先查竞品价格；大家同意先上安卓版',
   '把工作区里的文件都读完，写一份摘要',
 ]
 
 export function Chat({ thread }: { thread: Thread }) {
   const client = useQueryClient()
-  const chat = useChat({ threadId: thread.id, connection, persistence: true })
+  /** 正在跑的脚本报的进度，按工具调用分开记。只在跑着时有用，不保存 */
+  const [progress, setProgress] = useState<Record<string, SkillProgress>>({})
+  const chat = useChat({
+    threadId: thread.id,
+    connection,
+    persistence: true,
+    onCustomEvent: (name, data, { toolCallId }) => {
+      if (name === 'skill-progress' && toolCallId)
+        setProgress((old) => ({ ...old, [toolCallId]: data as SkillProgress }))
+    },
+  })
   const { messages, interrupts, isLoading, isHydrating, resuming } = chat
   const busy = isLoading || resuming
   const waiting = interrupts.length > 0
@@ -47,7 +58,7 @@ export function Chat({ thread }: { thread: Thread }) {
   useEffect(() => {
     const box = scroller.current
     if (box && pinned.current) box.scrollTop = box.scrollHeight
-  }, [messages, interrupts, busy])
+  }, [messages, interrupts, busy, progress])
 
   const send = (text: string) => {
     pinned.current = true
@@ -128,6 +139,7 @@ export function Chat({ thread }: { thread: Thread }) {
                           (item) =>
                             item.kind === 'server-tool-approval' && item.toolCallId === part.id,
                         )}
+                        progress={progress[part.id]}
                         busy={busy && position === messages.length - 1}
                       />
                     )

@@ -40,6 +40,9 @@ Sprites 和 E2B 看到的是同一份。没有机器时，页面上的「文件�
 - **只有说明**（`meeting-minutes`）：后端读出来交给模型，不开机器。
 - **带脚本**（`doc-digest`）：整个文件夹放进沙箱执行。脚本自己调 DeepSeek，钥匙不在沙箱里，
   由 E2B 的 Secrets、Sprites 的 Connectors 在请求离开沙箱时补上。
+- **游戏擂台**（`/game-arena 一只猫在躲陨石`）：一句话，两个 HTML 小游戏同场比。脚本并行调大模型写，用沙箱里的真浏览器
+  试玩，出错自动修，最后打分选冠军。写代码、试玩、修错在对话里和展厅网页里都是直播，做完两个都能玩。
+  一场约两分钟、几美分，最多调 16 次大模型。
 
 `.env` 里填好 `DEEPSEEK_API_KEY` 后跑一次 `pnpm model-key`，存进这两家；换钥匙也是再跑一次。Sprites 那边用的是本机 `fly` 的登录，
 而且只有带 `tanstack-sandbox-lab-model` 标签的机器才放行，所以 `SPRITES_API_KEY` 要用 `policy.label` 是这个标签的令牌，它建的机器会自动带上。

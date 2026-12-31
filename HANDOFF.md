@@ -26,6 +26,7 @@
 - 页面各处要能体现「长任务干到一半机器断了，能从固定存储恢复」。
 - skill 要支持两种：只有说明的不开机器；带脚本的在沙箱里跑，脚本自己能调大模型。用**典型做法**，不自己造中转。
   沙箱里的大模型用 DeepSeek 官方接口。
+- `/game-arena` 是两个游戏同场（不是四个），做成 HTML，页面上要能看到制作的过程。
 - 回答整段出现（不逐字）没关系，不用管。原因在 magpie 网关。
 - E2B、模型网关的密钥复制自 hatch-os-lab 本机的 `.env`，主人同意过。
 - Sprites 用本项目专用的令牌（主人同意新建的），名叫 `tanstack-sandbox-lab（自动加标签）`，只能动 `tslab-` 开头、
@@ -47,6 +48,8 @@
 
 - 两种 skill（2026-12-30）：会议纪要全程没开机器；长文摘要在 E2B 里调 DeepSeek 跑出摘要，走的是页面加真模型。
   Sprites 也一样跑通了，`pnpm live sprites` 全部通过。
+- 游戏擂台（2026-12-30）：在页面上打斜杠选中，E2B 和 Sprites 都跑完整场，两个游戏都用键盘鼠标真玩过；
+  游戏里读外层页面、读存储、联网都试过，全被拦下。高峰价一场约 $0.03 到 $0.05，一两分钟；修得多会更贵更久。
 
 没验证的：
 
@@ -107,6 +110,11 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 - **钥匙由沙箱外面的代理补上**，沙箱里没有。钥匙存在两家自己的密钥库，`pnpm model-key` 存一次：
   - E2B：Secret 存钥匙，「发往 api.deepseek.com 时补上」这条规则由代码在每次跑之前下发。
   - Sprites：连接器里同时存钥匙和规则（只放行有标签的机器、只许 `/chat/completions`），脚本请求机器里的 `sprite.internal`。
+- **进度**：脚本往标准错误写 `::progress {"items":[{label,text,done,state,code?,log?}]}`，后端转成 `skill-progress` 事件，
+  工具卡片实时画出来，不进给模型看的结果。这是本项目的约定。跑完后步骤留在卡片上，刷新页面就没了；展厅里一直有。
+- **游戏擂台** `skills/game-arena`：`arena.mjs` 管比赛，`lib/referee.mjs` 装 Chromium 并试玩，`lib/model.mjs` 调大模型并限次数，
+  `stage.mjs` 在 8080 开展厅。作品和 `state.json` 在工作区 `arena/<编号>/`，同一句话再跑会接着做。
+  写代码不开思考（开了又慢又贵还常写不完），修错只交改动片段。游戏不可信，靠响应头里的 `sandbox` 和 `default-src 'none'` 隔离。
 - 沙箱里的程序拿不到钥匙，但能借它调 DeepSeek，花的是账户余额，这一点两家都没有限额。
 
 ## 机器断了怎么接上
@@ -122,8 +130,11 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 
 ## 坑
 
-- **Ubuntu 下载源偶尔连上了不回话**，`apt-get` 会一直等。Sprites 新机器要装 fuse3，所以下载限时重试（`INSTALL_FUSE`），
+- **Ubuntu 下载源偶尔连上了不回话**（域名后面十来台服务器，常有几台很慢或不通），`apt-get` 会一直等。Sprites 新机器要装 fuse3，所以下载限时重试（`INSTALL_FUSE`），
   最多约两分钟，装不上就报原因。
+  游戏擂台装浏览器的系统库用 apt 的 `mirror+file:` 给一份镜像名单，不通自动换（`referee.mjs`）；挂载那边以后再卡也可以这么改。
+- **E2B 里 Node 调大模型要认系统证书**：补钥匙的代理用自己的证书，Node 不看系统的，所以 `modelEnv` 带上 `NODE_EXTRA_CA_CERTS`。
+- **E2B 机器只有约 500 MB 内存**，跑 Chromium 要加 1 GB 交换空间，而且一次只试玩一个。
 - **Sprites 连接器不能按名字前缀放行**：那样项目令牌就不许再建这个前缀的机器（403），所以改用标签。
 - **短期钥匙不能原地续。** 同一把主钥匙签出来的 access key id 都一样，rclone 里的 AWS SDK 会按它缓存签名，
   换了密钥就报 `SignatureDoesNotMatch`，只能重新挂载。

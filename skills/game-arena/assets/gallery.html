@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>游戏擂台</title>
+<style>
+  :root { color-scheme: dark; --ink: #f6f3ea; --dim: #a39f94; --floor: #0b0b0d; --1: #ff6a3d; --2: #4db8ff }
+  * { box-sizing: border-box; margin: 0 }
+  html, body { height: 100% }
+  body { background: var(--floor); color: var(--ink); font: 15px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden }
+  button, select { font: inherit; color: inherit }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px }
+
+  header { display: flex; align-items: center; gap: 24px; padding: 14px 24px; min-height: 68px }
+  h1 { font-size: clamp(18px, 2.2vw, 30px); font-weight: 800; line-height: 1.2; flex: 1; min-width: 0; text-wrap: balance; overflow-wrap: anywhere }
+  #facts { color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; font-size: 13px }
+  #past { background: #1b1b1f; border: 1px solid #38383f; border-radius: 6px; padding: 6px 8px; max-width: 200px }
+
+  #stage { flex: 1; min-height: 0; display: flex; gap: 4px; padding: 0 4px 4px }
+  .lane { --c: var(--1); flex: 1 1 0; min-width: 0; min-height: 0; background: #141417; border-top: 6px solid var(--c); display: flex; flex-direction: column; transition: flex-grow .9s cubic-bezier(.2, .8, .2, 1) }
+  .lane:nth-child(2) { --c: var(--2) }
+  .lane.win { flex-grow: 1.45 }
+  .lane.out { filter: saturate(.25) }
+
+  .screen { position: relative; flex: 1 1 56%; min-height: 0; overflow: hidden; background: #000 }
+  .num { position: absolute; top: 14px; right: 16px; font: 900 clamp(48px, 6vw, 96px)/.85 "Arial Black", Impact, system-ui, sans-serif; color: var(--c); z-index: 2; text-shadow: 0 2px 18px #000 }
+  .code { position: absolute; inset: 0; padding: 16px 18px; font: 12.5px/1.6 ui-monospace, Menlo, Consolas, monospace; color: var(--c); white-space: pre-wrap; overflow-wrap: anywhere; display: flex; align-items: flex-end; mask-image: linear-gradient(#0000, #000 45%) }
+  .shot { position: absolute; inset: 0; display: none; background: #000 center / contain no-repeat }
+  .reel { position: absolute; inset: 0; overflow: hidden; display: none }
+  .reel i { position: absolute; top: 50%; left: 50%; aspect-ratio: 8/5; min-width: 100%; min-height: 100%; translate: -50% -50%; background-size: 800% 100%; animation: reel 2.4s steps(8, jump-none) infinite }
+  .has-shot .shot, .has-reel .reel { display: block }
+  .has-shot .code, .has-reel .code { display: none }
+  @keyframes reel { from { background-position: 0 0 } to { background-position: 100% 0 } }
+  .testing .screen::after { content: "裁判正在玩"; position: absolute; left: 16px; top: 16px; padding: 3px 10px; background: var(--c); color: #0b0b0d; font-weight: 800; font-size: 13px }
+
+  .info { flex: 1 1 44%; min-height: 0; padding: 16px 18px 18px; display: flex; flex-direction: column }
+  .win h2::after { content: "冠军"; display: inline-block; vertical-align: middle; margin-left: 14px; padding: 2px 12px; font-size: 17px; color: #0b0b0d; background: var(--c); animation: drop .7s .5s cubic-bezier(.2, 1.6, .4, 1) backwards }
+  h2 { font-size: clamp(22px, 2.5vw, 38px); font-weight: 900; line-height: 1.15; overflow-wrap: anywhere }
+  .tag { margin-top: 4px }
+  .step { margin-top: 10px; color: var(--c); font-weight: 700; font-variant-numeric: tabular-nums }
+  .bar { flex: none; height: 6px; background: #ffffff1f; margin-top: 6px }
+  .bar b { display: block; height: 100%; background: var(--c); width: 0; transition: width .9s linear }
+  @keyframes drop { from { transform: translateY(-60px) rotate(-8deg); opacity: 0 } }
+  .marks { display: none; margin-top: 10px; gap: 4px 14px; flex-wrap: wrap; align-items: baseline; font-variant-numeric: tabular-nums }
+  .judged .marks { display: flex } .judged .bar, .judged .step { display: none }
+  .marks strong { font-size: 30px; line-height: 1; color: var(--c) }
+  .say { margin-top: 6px }
+  .log { flex: 1; min-height: 44px; margin-top: 12px; padding: 0; overflow: auto; list-style: none; font-size: 13.5px }
+  .log li { display: flex; gap: 12px; padding: 3px 0; overflow-wrap: anywhere }
+  .log time { flex: none; width: 38px; color: var(--dim); font-variant-numeric: tabular-nums }
+  .log span { min-width: 0 }
+  .log .is-bad { color: #ff9d8a } .log .is-ok { color: #8fe8bd }
+  .play { display: none; flex: none; margin-top: 12px; width: 100%; min-height: 48px; border: 0; background: var(--ink); color: #0b0b0d; font-weight: 800; font-size: 17px; cursor: pointer }
+  .playable .play { display: block }
+  .win .play { background: var(--c) }
+  .play:hover { filter: brightness(1.15) }
+
+  #alarm { padding: 10px 24px; background: #3a1712; display: none }
+  #empty { margin: auto; color: var(--dim); font-size: 20px; text-align: center; padding: 24px }
+
+  dialog { border: 0; padding: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; background: #000; color: inherit }
+  dialog[open] { display: flex; flex-direction: column }
+  dialog nav { display: flex; gap: 14px; align-items: center; padding: 10px 16px; background: var(--floor) }
+  dialog nav b { font-size: 18px } dialog nav span { flex: 1; min-width: 0; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  dialog nav button { min-height: 40px; padding: 0 16px; background: #26262b; border: 0; cursor: pointer }
+  dialog nav button:hover { background: #3a3a42 }
+  #opening { position: absolute; inset: 50% 0 auto; margin: 0; text-align: center; color: var(--dim) }
+  iframe { position: relative; flex: 1; width: 100%; border: 0; display: block }
+
+  @media (max-width: 800px) {
+    body { overflow: auto; height: auto } header { flex-wrap: wrap; gap: 8px 16px; padding: 12px 16px } h1 { flex-basis: 100% } #facts { text-align: left; flex: 1 }
+    #stage { flex-direction: column } .lane { flex: none } .screen { flex: none; aspect-ratio: 8/5 } .info { flex: none } .log { flex: none; max-height: 190px } .lane.win { order: -1 }
+  }
+  @media (prefers-reduced-motion: reduce) { *, ::after { animation: none !important; transition: none !important } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="idea">游戏擂台</h1>
+  <p id="facts" aria-live="polite"></p>
+  <select id="past" aria-label="看哪一场" hidden></select>
+</header>
+<p id="alarm" role="status"></p>
+<main id="stage"><p id="empty">等一句话开赛</p></main>
+<dialog id="booth" aria-label="试玩">
+  <nav><b id="name"></b><span id="keys"></span><button id="restart">重开</button><button id="close">退出</button></nav>
+  <p id="opening" role="status">正在打开…</p>
+</dialog>
+<script>
+const $ = (id) => document.getElementById(id)
+const MARKS = { theme: '切题', looks: '画面', fun: '好玩', craft: '完成度' }
+const WIDTH = { waiting: 0, queued: 70, testing: 82, fixing: 72, ready: 100, out: 100 }
+let chosen = ''   // 人自己挑的那一场；没挑就一直看最新的
+let shown = ''
+let playing = null
+
+const make = (tag, name) => Object.assign(document.createElement(tag), { className: name || '' })
+/** 名字、点评都是大模型写的，只当文字放，不当网页 */
+const set = (node, text) => { if (node.textContent !== text) node.textContent = text }
+
+function build(match) {
+  $('stage').replaceChildren(...match.lanes.map((lane) => {
+    const el = make('section')
+    const reel = make('div', 'reel'); reel.append(make('i'))
+    const screen = make('div', 'screen')
+    screen.append(make('div', 'code'), reel, make('div', 'shot'), Object.assign(make('div', 'num'), { textContent: lane.n }))
+    const step = make('p', 'step'); const bar = make('div', 'bar'); bar.append(make('b'))
+    const info = make('div', 'info')
+    info.append(make('h2'), make('p', 'tag'), step, bar, make('div', 'marks'), make('p', 'say'), make('ol', 'log'), Object.assign(make('button', 'play'), { type: 'button' }))
+    el.append(screen, info)
+    return el
+  }))
+}
+
+function paint(match) {
+  if (shown !== match.id + match.startedAt) { build(match); shown = match.id + match.startedAt }
+  set($('idea'), match.idea)
+  const u = match.usage
+  const seconds = Math.round(((match.finishedAt || match.updatedAt) - match.startedAt) / 1000)
+  const phase = { ideas: '正在想两个点子', build: '两边同时在做', judge: '评委正在看', done: '比完了' }[match.phase]
+  set($('facts'), `${phase}，${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒，调大模型 ${u.calls} 次` + (u.usd ? `，约 $${u.usd.toFixed(3)}` : ''))
+  // 机器和浏览器的钟可能差一点，放宽到 30 秒
+  const stale = match.phase !== 'done' && Date.now() - match.updatedAt > 30000
+  const alarm = match.problem || (stale ? '停在这里了。回到对话里让它用同一句话再跑一次，会接着做。' : '')
+  set($('alarm'), alarm); $('alarm').style.display = alarm ? 'block' : 'none'
+
+  match.lanes.forEach((lane, i) => {
+    const el = $('stage').children[i]
+    const q = (name) => el.querySelector(name)
+    const judged = match.phase === 'done' && lane.total
+    const playable = lane.state === 'ready' || lane.state === 'out' && lane.drafted
+    el.className = ['lane', lane.state, el.dataset.live && lane.state === 'testing' && 'has-shot', lane.reel && !['writing', 'fixing'].includes(lane.state) && 'has-reel', judged && 'judged', playable && 'playable', match.phase === 'done' && match.winner === lane.n && 'win'].filter(Boolean).join(' ')
+    set(q('h2'), lane.title || '……'); set(q('.tag'), lane.tagline || '')
+    set(q('.step'), lane.step); set(q('.code'), lane.tail || '')
+    q('.bar b').style.width = (lane.state === 'writing' ? Math.min(65, 6 + (lane.chars || 0) / 320) : WIDTH[lane.state]) + '%'
+    const log = q('.log')
+    for (const entry of lane.log.slice(log.children.length)) {
+      const row = make('li', 'is-' + entry.state)
+      row.append(Object.assign(make('time'), { textContent: `${Math.floor(entry.at / 60)}:${String(entry.at % 60).padStart(2, '0')}` }), Object.assign(make('span'), { textContent: entry.text }))
+      log.append(row); log.scrollTop = log.scrollHeight
+    }
+    if (lane.state !== 'testing') delete el.dataset.live
+    else if (lane.live && el.dataset.live !== String(lane.live)) {
+      // 先载好再换上，画面不闪
+      const image = new Image()
+      image.src = `/m/${match.id}/${lane.n}-live.jpg?${lane.live}`
+      image.onload = () => { el.dataset.live = lane.live; q('.shot').style.backgroundImage = `url("${image.src}")` }
+    }
+    if (lane.reel && el.dataset.shot !== String(lane.shot)) { el.dataset.shot = lane.shot; q('.reel i').style.backgroundImage = `url("/m/${match.id}/${lane.n}-reel.jpg?${lane.shot}")` }
+    if (judged) {
+      const marks = q('.marks')
+      if (!marks.children.length) marks.append(Object.assign(make('strong'), { textContent: lane.total }), ...Object.entries(MARKS).map(([key, label]) => Object.assign(make('span'), { textContent: `${label} ${lane.scores[key]}` })))
+      set(q('.say'), match.winner === lane.n ? match.verdict || lane.comment : lane.comment)
+    }
+    const button = q('.play')
+    set(button, lane.state === 'out' ? '有毛病，也可以试试' : '玩这个')
+    button.onclick = () => enter(match, lane)
+  })
+}
+
+/** 游戏在没有来源身份的框里跑，碰不到这个页面，也连不了网 */
+function enter(match, lane) {
+  playing = `/m/${match.id}/${lane.n}.html`
+  set($('name'), lane.title); set($('keys'), lane.controls || '')
+  $('booth').showModal(); load()
+}
+function load() {
+  const frame = document.createElement('iframe')
+  frame.setAttribute('sandbox', 'allow-scripts'); frame.title = $('name').textContent; frame.src = playing
+  $('opening').hidden = false
+  frame.onload = () => { $('opening').hidden = true; frame.focus() }
+  $('booth').querySelector('iframe')?.remove(); $('booth').append(frame)
+}
+$('restart').onclick = load
+$('close').onclick = () => $('booth').close()
+$('booth').onclose = () => $('booth').querySelector('iframe')?.remove()
+$('past').onchange = () => { chosen = $('past').value; tick() }
+
+async function get(url) { const r = await fetch(url); if (!r.ok) throw 0; return r.json() }
+let lost = 0
+async function tick() {
+  try {
+    const list = await get('/matches.json')
+    lost = 0
+    if (!list.length) return
+    const id = list.some((m) => m.id === chosen) ? chosen : list[0].id
+    const key = list.map((m) => m.id).join()
+    if ($('past').dataset.key !== key) {
+      $('past').dataset.key = key
+      $('past').replaceChildren(...list.map((m) => new Option(m.idea.slice(0, 24), m.id)))
+      $('past').hidden = list.length < 2
+    }
+    $('past').value = id
+    paint(await get(`/m/${id}/state.json`))
+  } catch {
+    if (++lost > 5) { set($('alarm'), '连不上展厅了，机器可能睡了或换过。回到对话里让它重新开展厅。'); $('alarm').style.display = 'block' }
+  }
+}
+;(async function loop() { await tick(); setTimeout(loop, 1000) })()
+</script>
+</body>
+</html>

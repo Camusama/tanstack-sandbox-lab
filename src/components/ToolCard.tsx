@@ -1,5 +1,6 @@
 import type { ChatInterrupt } from '@tanstack/ai-client'
 import type { UIMessage } from '@tanstack/ai-react'
+import type { SkillProgress } from '../lib/types'
 import { Button } from './ui'
 
 type Part = UIMessage['parts'][number]
@@ -102,15 +103,57 @@ function Output({ value }: { value: unknown }) {
   return <Pre>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</Pre>
 }
 
+const LOG = { info: 'text-muted', ok: 'text-ok', bad: 'text-danger' }
+const BAR = { running: 'bg-accent', ok: 'bg-ok', bad: 'bg-danger' }
+
+/** 脚本跑着时报的进度，不用展开就看得到。跑完了步骤还留着 */
+function Progress({ value, done }: { value: SkillProgress; done: boolean }) {
+  if (!value.items) return done ? null : <p className="truncate px-3 pb-2 text-xs text-muted">{value.line}</p>
+  return (
+    <ul className="grid gap-x-6 gap-y-2 px-3 pt-1 pb-3 sm:grid-cols-2">
+      {value.items.map((item) => (
+        <li key={item.label} className="min-w-0 text-xs">
+          <div className="flex justify-between gap-2">
+            <span className="truncate">{item.label}</span>
+            <span className="shrink-0 text-muted tabular-nums">{item.text}</span>
+          </div>
+          <div className="mt-1 h-1 rounded-full bg-raised">
+            <div
+              className={`h-full rounded-full transition-[width] duration-700 ${BAR[item.state]}`}
+              style={{ width: `${Math.min(1, Math.max(0, item.done)) * 100}%` }}
+            />
+          </div>
+          {item.code && !done && (
+            <div className="mt-2 flex h-36 items-end overflow-hidden rounded bg-raised p-2">
+              <pre className="w-full font-mono text-[11px] leading-4 break-all whitespace-pre-wrap text-muted">{item.code}</pre>
+            </div>
+          )}
+          {item.log && (
+            <ol className="mt-2 space-y-1">
+              {item.log.map((entry, i) => (
+                <li key={i} className={`break-words ${LOG[entry.state]}`}>
+                  {entry.text}
+                </li>
+              ))}
+            </ol>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function ToolCard({
   call,
   result,
   interrupt,
+  progress,
   busy,
 }: {
   call: ToolCall
   result: Part | undefined
   interrupt: ChatInterrupt | undefined
+  progress: SkillProgress | undefined
   busy: boolean
 }) {
   const input = call.input ?? parse(call.arguments)
@@ -140,6 +183,7 @@ export function ToolCard({
             : busy
               ? '进行中'
               : '没做完'
+  const link = field(output, 'url')
   const tone = pending || interrupted || replaced
     ? 'text-warn'
     : failed || (exitCode && exitCode !== '0')
@@ -147,55 +191,62 @@ export function ToolCard({
       : 'text-muted'
 
   return (
-    <details
-      open={pending ? true : undefined}
+    <div
       className={`min-w-0 rounded-md border text-[13px] ${pending ? 'border-warn/50 bg-warn-bg' : 'border-line'}`}
     >
-      <summary className="flex cursor-pointer items-center gap-2 px-3 py-1.5">
-        <span className="shrink-0">{NAMES[call.name] ?? call.name}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">
-          {headline(input)}
-        </span>
-        <span className={`shrink-0 text-xs ${tone}`}>{status}</span>
-      </summary>
-      <div className="space-y-2 border-t border-line px-3 py-2">
-        <Detail input={input} />
-        {pending && (
-          <div className="flex items-center gap-2 pt-1">
-            {pending.status === 'staged' ? (
-              <span className="text-muted">已选好，还有别的操作等你批准</span>
-            ) : (
-              <>
-                <Button
-                  look="primary"
-                  disabled={busy || !pending.canResolve}
-                  onClick={() => pending.resolveInterrupt(true)}
-                >
-                  批准
-                </Button>
-                <Button
-                  disabled={busy || !pending.canResolve}
-                  onClick={() => pending.resolveInterrupt(false)}
-                >
-                  拒绝
-                </Button>
-              </>
-            )}
-            {pending.errors.map((error) => (
-              <span key={error.message} className="text-danger">
-                {error.message}
-              </span>
-            ))}
-          </div>
-        )}
-        {failed && <Pre>{outcome?.error ?? (field(output, 'error') || String(output ?? ''))}</Pre>}
-        {done && !failed && !denied && (
-          <div>
-            <p className="text-xs text-muted">结果</p>
-            <Output value={output} />
-          </div>
-        )}
-      </div>
-    </details>
+      <details open={pending ? true : undefined}>
+        <summary className="flex cursor-pointer items-center gap-2 px-3 py-1.5">
+          <span className="shrink-0">{NAMES[call.name] ?? call.name}</span>
+          <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted">
+            {headline(input)}
+          </span>
+          <span className={`shrink-0 text-xs ${tone}`}>{status}</span>
+        </summary>
+        <div className="space-y-2 border-t border-line px-3 py-2">
+          <Detail input={input} />
+          {pending && (
+            <div className="flex items-center gap-2 pt-1">
+              {pending.status === 'staged' ? (
+                <span className="text-muted">已选好，还有别的操作等你批准</span>
+              ) : (
+                <>
+                  <Button
+                    look="primary"
+                    disabled={busy || !pending.canResolve}
+                    onClick={() => pending.resolveInterrupt(true)}
+                  >
+                    批准
+                  </Button>
+                  <Button
+                    disabled={busy || !pending.canResolve}
+                    onClick={() => pending.resolveInterrupt(false)}
+                  >
+                    拒绝
+                  </Button>
+                </>
+              )}
+              {pending.errors.map((error) => (
+                <span key={error.message} className="text-danger">
+                  {error.message}
+                </span>
+              ))}
+            </div>
+          )}
+          {failed && <Pre>{outcome?.error ?? (field(output, 'error') || String(output ?? ''))}</Pre>}
+          {done && !failed && !denied && (
+            <div>
+              <p className="text-xs text-muted">结果</p>
+              <Output value={output} />
+            </div>
+          )}
+        </div>
+      </details>
+      {progress && <Progress value={progress} done={done || !busy} />}
+      {/^http:/.test(link) && (
+        <a href={link} target="_blank" rel="noreferrer" className="block px-3 pb-2 break-all text-accent underline">
+          {link}
+        </a>
+      )}
+    </div>
   )
 }

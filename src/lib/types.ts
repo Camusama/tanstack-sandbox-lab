@@ -69,6 +69,21 @@ export interface SkillInfo {
   blocked: Record<ProviderId, string>
 }
 
+/** 脚本跑着时报的进度：要么是几条并行的活，要么是一行字 */
+export interface SkillProgress {
+  items?: Array<{
+    label: string
+    text: string
+    done: number
+    state: 'running' | 'ok' | 'bad'
+    /** 正在写的东西的最后一段 */
+    code?: string
+    /** 已经走过的步骤 */
+    log?: Array<{ text: string; state: 'info' | 'ok' | 'bad' }>
+  }>
+  line?: string
+}
+
 /** 消息开头的 `/名字`，点名用哪个 skill */
 export const SLASH = /^\/([a-z0-9-]*)(?=\s|$)/
 

@@ -28,7 +28,7 @@ export function rememberModelKey(provider: ProviderId) {
   writeFileSync(record, JSON.stringify([...new Set([...stored(), provider])]))
 }
 
-const CONNECT: Record<ProviderId, (handle: SandboxHandle) => Promise<string>> = {
+const CONNECT: Record<ProviderId, (handle: SandboxHandle) => Promise<Record<string, string>>> = {
   /** 发往 DeepSeek 的 HTTPS 请求离开沙箱时，由 E2B 的代理换上真的 Authorization */
   async e2b(handle) {
     const transform = { headers: { Authorization: `Bearer ${Secret.fill(MODEL_KEY_NAME)}` } }
@@ -37,7 +37,11 @@ const CONNECT: Record<ProviderId, (handle: SandboxHandle) => Promise<string>> = 
       { rules: { [MODEL_HOST]: [{ transform }] } },
       { apiKey: process.env.E2B_API_KEY!.trim() },
     )
-    return `https://${MODEL_HOST}`
+    return {
+      OPENAI_BASE_URL: `https://${MODEL_HOST}`,
+      // 代理用的是 E2B 自己的证书，装在系统证书库里，Node 默认不看那里
+      NODE_EXTRA_CA_CERTS: '/etc/ssl/certs/ca-certificates.crt',
+    }
   },
 
   /** 脚本请求机器里的专用网址，由 Sprites 的网关补上钥匙再转给 DeepSeek */
@@ -50,14 +54,14 @@ const CONNECT: Record<ProviderId, (handle: SandboxHandle) => Promise<string>> = 
     const found = list.connections?.find((item) => item.provider_account_name === MODEL_KEY_NAME)
     if (!found)
       throw new Error(`这台 Sprites 机器还不能调大模型：连接器 ${MODEL_KEY_NAME} 没建，或者机器没有 ${MODEL_LABEL} 标签`)
-    return `${gateway}/${found.provider}/${found.id}`
+    return { OPENAI_BASE_URL: `${gateway}/${found.provider}/${found.id}` }
   },
 }
 
 /** 接通之后给脚本的环境变量，用的是 OpenAI 兼容接口通用的名字 */
 export async function modelEnv(provider: ProviderId, handle: SandboxHandle): Promise<Record<string, string>> {
   return {
-    OPENAI_BASE_URL: await CONNECT[provider](handle),
+    ...(await CONNECT[provider](handle)),
     OPENAI_API_KEY: 'added-outside-the-sandbox',
     OPENAI_MODEL: process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-flash',
   }
