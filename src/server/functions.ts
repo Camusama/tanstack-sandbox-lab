@@ -3,7 +3,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { APPROVAL_MODES, PROVIDER_IDS, STORE_FILES } from '../lib/types'
 import type { StoreState, WorkState } from '../lib/types'
-import { listSkills } from '../agent/skills.server'
+import { listSkills, readSkillFile, SKILLS_FOLDER } from '../agent/skills.server'
 import { runCommand } from '../machines/commands.server'
 import { describeRecovery, MachineLost } from '../machines/machines.server'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
@@ -37,6 +37,12 @@ export const listThreads = createServerFn().handler(() => lab().threads.list())
 export const listProviders = createServerFn().handler(() => PROVIDER_IDS.map(providerInfo))
 
 export const getSkills = createServerFn().handler(() => listSkills())
+
+export const getSkillsFolder = createServerFn().handler(() => SKILLS_FOLDER)
+
+export const getSkillFile = createServerFn()
+  .validator(z.object({ skill: z.string().max(100), path: z.string().max(1000) }))
+  .handler(({ data }) => readSkillFile(data.skill, data.path))
 
 export const createThread = createServerFn({ method: 'POST' })
   .validator(z.object({ provider: z.enum(PROVIDER_IDS).optional() }))

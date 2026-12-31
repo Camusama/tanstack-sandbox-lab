@@ -103,6 +103,7 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 - 输入框打「/」列出这条对话现在能用的 skill，选中后消息以 `/名字` 开头，后端在系统提示里要求这一轮先加载它（`skillsFor`）。
   没配好的（那家没填密钥，或脚本要调大模型但 `pnpm model-key` 没存成功）菜单里没有，模型也看不到，「Skill」标签里写着原因。
   存没存成功记在 `data/model-key.json`，它只记「存过」，不会发现你后来在那两家手动删了。
+- 左下角「设置」（`Settings.tsx`）列出每个 skill 的文件，点了看磁盘上的原文，只能看不能改。后端 `readSkillFile` 只认 skill 自己列出的文件。
 - 官方包不执行脚本，`run_skill_script` 是我们加的：把整个文件夹放到机器的 `/tmp/lab-skills/<名字>-<内容摘要>`，在工作区里跑。
   支持 `.py`、`.sh`、`.js`、`.mjs`。
 - 脚本要调大模型，就在 SKILL.md 的 `metadata` 写 `model: required`（这是本项目的约定，规范里没有），

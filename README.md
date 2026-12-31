@@ -34,7 +34,7 @@ Sprites 和 E2B 看到的是同一份。没有机器时，页面上的「文件�
 
 ## Skill
 
-`skills/` 下每个文件夹一个，格式是通用的 [Agent Skills](https://agentskills.io/specification)。页面右边「Skill」里能看到。
+`skills/` 下每个文件夹一个，格式是通用的 [Agent Skills](https://agentskills.io/specification)。点左下角「设置」能看每个文件的原文。
 输入框打「/」会列出现在能用的，选一个就一定用它；不打斜杠，模型自己判断。
 
 - **只有说明**（`meeting-minutes`）：后端读出来交给模型，不开机器。

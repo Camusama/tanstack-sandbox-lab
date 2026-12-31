@@ -4,6 +4,7 @@
  * 官方包只列出脚本、不执行，执行由这里做：把整个文件夹放进沙箱，再在工作区里跑。
  */
 import { createHash, randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { filter } from '@tanstack/ai-skills'
@@ -15,7 +16,9 @@ import { clip, quote, runCommand } from '../machines/commands.server'
 import { hasModelKey, modelEnv } from '../machines/model-access.server'
 import { providerInfo } from '../machines/providers.server'
 
-export const skills = skillDirectory(resolve('skills'))
+/** 所有 skill 放在这里，每个一个文件夹 */
+export const SKILLS_FOLDER = resolve('skills')
+export const skills = skillDirectory(SKILLS_FOLDER)
 
 const RUNNERS: Record<string, string> = { '.py': 'python3', '.sh': 'bash', '.js': 'node', '.mjs': 'node' }
 
@@ -49,6 +52,14 @@ export async function listSkills(source: SkillSource = skills): Promise<Array<Sk
         }
       }),
   )
+}
+
+/** 一个文件的原文，给人看的。只认这个 skill 自己列出来的文件 */
+export async function readSkillFile(name: string, path: string): Promise<string> {
+  const skill = (await listSkills()).find((item) => item.name === name)
+  if (!skill || !['SKILL.md', ...skill.resources, ...skill.scripts].includes(path)) throw new Error(`没有 ${name}/${path}`)
+  const body = await readFile(resolve(SKILLS_FOLDER, name, path))
+  return body.includes(0) ? '（不是文本文件，这里看不了）' : body.toString('utf8')
 }
 
 /** 这条对话现在能用哪些，以及用户这条消息点名了哪个 */

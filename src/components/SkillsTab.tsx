@@ -3,7 +3,7 @@ import { skillsQuery } from '../lib/queries'
 import type { ProviderId, SkillInfo } from '../lib/types'
 import { ErrorNote } from './ui'
 
-function where({ scripts, needsModel }: SkillInfo) {
+export function where({ scripts, needsModel }: SkillInfo) {
   if (!scripts.length) return '只有说明，后端直接读，不开机器'
   return needsModel ? '带脚本，在沙箱里跑，脚本自己调大模型' : '带脚本，在沙箱里跑'
 }

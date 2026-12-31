@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { getMachine, getSkills, getStore, getWork, listFiles, listProviders, listThreads } from '../server/functions'
+import { getMachine, getSkillFile, getSkills, getSkillsFolder, getStore, getWork, listFiles, listProviders, listThreads } from '../server/functions'
 import type { ProviderId } from './types'
 
 export const threadsQuery = queryOptions({ queryKey: ['threads'], queryFn: () => listThreads() })
@@ -7,6 +7,18 @@ export const threadsQuery = queryOptions({ queryKey: ['threads'], queryFn: () =>
 export const storeQuery = queryOptions({ queryKey: ['store'], queryFn: () => getStore() })
 
 export const skillsQuery = queryOptions({ queryKey: ['skills'], queryFn: () => getSkills() })
+
+export const skillsFolderQuery = queryOptions({
+  queryKey: ['skills-folder'],
+  queryFn: () => getSkillsFolder(),
+  staleTime: Infinity,
+})
+
+export const skillFileQuery = (skill: string, path: string) =>
+  queryOptions({
+    queryKey: ['skill-file', skill, path],
+    queryFn: () => getSkillFile({ data: { skill, path } }),
+  })
 
 export const providersQuery = queryOptions({
   queryKey: ['providers'],

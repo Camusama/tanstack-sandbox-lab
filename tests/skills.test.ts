@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
-import { listSkills, runSkillScript, skillsFor } from '../src/agent/skills.server'
+import { listSkills, readSkillFile, runSkillScript, skillsFor } from '../src/agent/skills.server'
 import { SLASH } from '../src/lib/types'
 import { hasModelKey } from '../src/machines/model-access.server'
 
@@ -19,6 +19,13 @@ test('每个 skill 都读得到，分得清要不要机器', async () => {
     },
     { name: 'meeting-minutes', scripts: [], resources: ['references/template.md'], needsModel: false },
   ])
+})
+
+test('看 skill 的原文，只给它自己的文件', async () => {
+  expect(await readSkillFile('doc-digest', 'SKILL.md')).toMatch(/^---\nname: doc-digest/)
+  expect(await readSkillFile('doc-digest', 'scripts/digest.py')).toContain('import')
+  await expect(readSkillFile('doc-digest', '../../.env')).rejects.toThrow('没有')
+  await expect(readSkillFile('../src', 'SKILL.md')).rejects.toThrow('没有')
 })
 
 test('斜杠只认消息开头的完整名字', () => {
