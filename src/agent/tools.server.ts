@@ -14,7 +14,6 @@ import { describeRecovery, MachineLost, workspaceFiles } from '../machines/machi
 import type { machineService } from '../machines/machines.server'
 import { workspacePath } from '../machines/paths'
 import { providerRoot } from '../machines/providers.server'
-import type { MachineMounts } from '../machines/mounts.server'
 import type { WorkStore } from '../store/work-store.server'
 import type { WatchService } from '../watches/watches.server'
 import { runSkillScript, skills } from './skills.server'
@@ -24,7 +23,6 @@ export function machineTools(
   machines: ReturnType<typeof machineService>,
   work: WorkStore,
   watches: Pick<WatchService, 'create' | 'list' | 'remove'>,
-  mounts: MachineMounts,
   signal: AbortSignal,
 ) {
   const { provider } = thread
@@ -187,13 +185,14 @@ export function machineTools(
     toolDefinition({
       name: 'run_drill',
       description:
-        '跑一个「两家同场对比」的 skill：在 Sprites 和 E2B 上各开一台临时机器，同时做一样的事，当场弄断，返回一张对比表。跑完临时机器自动删，不碰这条对话的机器。先 load_skill 看说明，说明里写了用它才用',
+        '在这条对话自己的机器上，把一个 skill 的 scripts/drill.mjs 从头走到尾：装好、当场弄断、看接不接得上，返回每一步的结果。先 load_skill 看说明，说明里写了用它才用',
       inputSchema: z.object({ skill: z.string().describe('skill 的名字') }),
-      needsApproval,
+      // 按「两家对比」建的对话，按下去就是同意跑这个
+      needsApproval: needsApproval && !thread.pairId,
     }).server(async ({ skill }, context) =>
       runDrill(skill, {
-        mounts,
-        work,
+        thread,
+        machines,
         signal,
         onRows: (rows) => context?.emitCustomEvent('drill-rows', { rows }),
       }),

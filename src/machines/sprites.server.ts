@@ -100,7 +100,7 @@ export async function spriteApi(apiKey: string, method: string, path: string, bo
   })
   const text = await response.text()
   if (!response.ok) throw new Error(`Sprites 没答应（${response.status}）：${text.slice(0, 200)}`)
-  return JSON.parse(text)
+  return text ? JSON.parse(text) : null
 }
 
 /** 只看状态，不会叫醒它 */

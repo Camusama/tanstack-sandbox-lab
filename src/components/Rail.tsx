@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bell, Check, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Bell, Check, Columns2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { threadsQuery } from '../lib/queries'
 import type { Thread } from '../lib/types'
 import { deleteThread, renameThread } from '../server/functions'
@@ -15,12 +15,15 @@ export function Rail({
   creating,
   onSelect,
   onCreate,
+  onCompare,
 }: {
   threads: Array<Thread>
-  current: string | undefined
+  /** 并排看两家对比时是两条 */
+  current: Array<string>
   creating: boolean
   onSelect: (id: string | undefined) => void
   onCreate: () => void
+  onCompare: () => void
 }) {
   return (
     <>
@@ -30,18 +33,28 @@ export function Rail({
           <Plus size={14} aria-hidden /> 新对话
         </Button>
       </div>
+      <div className="px-3 pb-3">
+        <Button
+          onClick={onCompare}
+          disabled={creating}
+          className="w-full justify-center"
+          title="建两条对话，E2B 和 Sprites 各跑一遍同样的任务，约 5 分钟"
+        >
+          <Columns2 size={14} aria-hidden /> 两家对比
+        </Button>
+      </div>
       <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
         {threads.map((thread) => (
           <ThreadRow
             key={thread.id}
             thread={thread}
-            active={thread.id === current}
+            active={current.includes(thread.id)}
             onSelect={onSelect}
           />
         ))}
       </ul>
       <StoreCards />
-      <SettingsButton current={current} />
+      <SettingsButton current={current[0]} />
     </>
   )
 }

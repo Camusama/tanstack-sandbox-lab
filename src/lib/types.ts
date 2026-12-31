@@ -11,6 +11,8 @@ export interface Thread {
   title: string
   provider: ProviderId
   approval: ApprovalMode
+  /** 「两家对比」一起建的两条对话，这个值相同。平时是 null */
+  pairId: string | null
   createdAt: number
   updatedAt: number
 }
@@ -84,16 +86,16 @@ export interface SkillProgress {
   line?: string
 }
 
-/** 两家同场对比里的一格 */
-export interface DrillCell {
+/** 对比任务的一步。两家各在自己的对话里走同样的步骤 */
+export interface DrillRow {
+  title: string
   /** ok 扛住了；warn 能用但有代价；bad 没扛住；info 只是交代发生了什么 */
   state: 'waiting' | 'running' | 'ok' | 'warn' | 'bad' | 'info'
   text: string
 }
-export interface DrillRow {
-  title: string
-  cells: Record<ProviderId, DrillCell>
-}
+
+/** 「两家对比」建好两条对话后，各自发的第一句话 */
+export const COMPARE = { title: '7×24 小时助手', message: '/personal-assistant' }
 
 /** 消息开头的 `/名字`，点名用哪个 skill */
 export const SLASH = /^\/([a-z0-9-]*)(?=\s|$)/

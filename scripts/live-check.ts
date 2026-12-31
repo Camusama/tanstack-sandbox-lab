@@ -99,8 +99,8 @@ for i in 1 2 3; do echo $i >> log; done; test "$(wc -l < log)" -eq 3; rm -r d2; 
     })
 
     await step('等它自己睡着，读写文件不叫醒它，跑命令才醒', async () => {
-      const thread: Thread = { id: threadId, title: '', provider, approval: 'auto', createdAt: 0, updatedAt: 0 }
-      const tools = machineTools(thread, machines, work, watchService(db), mounts, new AbortController().signal)
+      const thread: Thread = { id: threadId, title: '', provider, approval: 'auto', pairId: null, createdAt: 0, updatedAt: 0 }
+      const tools = machineTools(thread, machines, work, watchService(db), new AbortController().signal)
       const use = async (name: string, input: object) => {
         const tool = tools.find((item) => item.name === name) as unknown as { execute: (input: object) => Promise<unknown> }
         const started = Date.now()

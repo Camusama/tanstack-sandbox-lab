@@ -55,8 +55,9 @@ agent 跑在机器外面，机器只是它跑命令的工具，睡着就不收�
 - **只有说明**（`meeting-minutes`）：后端读出来交给模型，不开机器。
 - **带脚本**（`doc-digest`）：整个文件夹放进沙箱执行。脚本自己调 DeepSeek，钥匙不在沙箱里，
   由 E2B 的 Secrets、Sprites 的 Connectors 在请求离开沙箱时补上。
-- **两家同场对比**（`/morning-brief` 每日简报、`/expense-tracker` 记账本、`/deal-watch` 盯降价）：E2B 和 Sprites 各开一台临时机器，
-  做一样的事、当场弄断，页面上左右并排看结果。差别的汇总见 [HANDOFF.md](HANDOFF.md)。命令行跑：`pnpm live-drill`。
+- **7×24 小时助手**（`personal-assistant`）：用来看 E2B 和 Sprites 差在哪。点左上角「两家对比」，自动建两条对话，
+  E2B 一条、Sprites 一条，左右并排各跑一遍同样的步骤，约 5 分钟，不用再输入。依次试：弄坏了原地退回存档、连续运行不限时、
+  睡着到点自己干活。差别的汇总见 [HANDOFF.md](HANDOFF.md)。命令行跑：`pnpm live-drill`。
 - **游戏擂台**（`/game-arena 一只猫在躲陨石`）：一句话，两个 HTML 小游戏同场比。脚本并行调大模型写，用沙箱里的真浏览器
   试玩，出错自动修，最后打分选冠军。写代码、试玩、修错在对话里和展厅网页里都是直播，做完两个都能玩。
   一场约两分钟、几美分，最多调 16 次大模型。

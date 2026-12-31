@@ -5,14 +5,21 @@ import { z } from 'zod'
 import { Chat } from '../components/Chat'
 import { Rail } from '../components/Rail'
 import { SidePanel } from '../components/SidePanel'
-import { Button, ErrorNote } from '../components/ui'
+import { Button, ErrorNote, ProviderDot } from '../components/ui'
 import { providersQuery, threadsQuery } from '../lib/queries'
-import { createThread } from '../server/functions'
+import { PROVIDER_IDS } from '../lib/types'
+import { createComparison, createThread } from '../server/functions'
 
 export const Route = createFileRoute('/')({
-  validateSearch: z.object({ thread: z.string().optional() }),
+  validateSearch: z.object({
+    thread: z.string().optional(),
+    /** 两家对比的一对里只看这一条 */
+    solo: z.boolean().optional(),
+  }),
   component: Workbench,
 })
+
+const LABELS = { e2b: 'E2B', sprites: 'Sprites' }
 
 const VIEWS = [
   { id: 'rail', label: '对话列表' },
@@ -21,7 +28,7 @@ const VIEWS = [
 ] as const
 
 function Workbench() {
-  const { thread: selected } = Route.useSearch()
+  const { thread: selected, solo } = Route.useSearch()
   const navigate = useNavigate({ from: '/' })
   const client = useQueryClient()
   const threads = useQuery(threadsQuery)
@@ -29,9 +36,9 @@ function Workbench() {
   // 只在窄屏起作用：三栏放不下时一次看一栏
   const [view, setView] = useState<(typeof VIEWS)[number]['id']>('chat')
 
-  const select = (id: string | undefined) => {
+  const select = (id: string | undefined, alone?: boolean) => {
     setView('chat')
-    void navigate({ search: { thread: id } })
+    void navigate({ search: { thread: id, ...(alone ? { solo: true } : {}) } })
   }
   const create = useMutation({
     mutationFn: () => createThread({ data: {} }),
@@ -41,7 +48,19 @@ function Workbench() {
     },
   })
 
+  const compare = useMutation({
+    mutationFn: () => createComparison(),
+    onSuccess: async ([first]) => {
+      await client.invalidateQueries({ queryKey: threadsQuery.queryKey })
+      select(first?.id)
+    },
+  })
+
   const thread = threads.data?.find((item) => item.id === selected) ?? threads.data?.[0]
+  const pair = !thread?.pairId || solo
+    ? []
+    : PROVIDER_IDS.flatMap((id) => threads.data!.filter((item) => item.pairId === thread.pairId && item.provider === id))
+  const both = pair.length === 2
   const on = (id: string) => (view === id ? 'flex' : 'hidden lg:flex')
 
   return (
@@ -59,18 +78,39 @@ function Workbench() {
           </button>
         ))}
       </nav>
-      <div className="grid min-h-0 flex-1 lg:grid-cols-[240px_minmax(0,1fr)_minmax(380px,34vw)]">
+      <div
+        className={`grid min-h-0 flex-1 ${both ? 'lg:grid-cols-[240px_minmax(0,1fr)]' : 'lg:grid-cols-[240px_minmax(0,1fr)_minmax(380px,34vw)]'}`}
+      >
         <div className={`${on('rail')} min-h-0 min-w-0 flex-col lg:border-r lg:border-line`}>
           <Rail
             threads={threads.data ?? []}
-            current={thread?.id}
-            onSelect={select}
+            current={both ? pair.map(({ id }) => id) : thread ? [thread.id] : []}
+            onSelect={(id) => select(id)}
             onCreate={() => create.mutate()}
-            creating={create.isPending}
+            onCompare={() => compare.mutate()}
+            creating={create.isPending || compare.isPending}
           />
         </div>
         <main className={`${on('chat')} min-h-0 min-w-0 flex-col bg-panel`}>
-          {thread ? (
+          <ErrorNote error={compare.error} />
+          {both ? (
+            <div className="grid min-h-0 flex-1 grid-rows-2 divide-y divide-line lg:grid-cols-2 lg:grid-rows-1 lg:divide-x lg:divide-y-0">
+              {pair.map((item) => (
+                <section key={item.id} aria-label={LABELS[item.provider]} className="flex min-h-0 min-w-0 flex-col">
+                  <header className="flex items-center justify-between border-b border-line px-4 py-2">
+                    <span className="flex items-center gap-2 font-medium">
+                      <ProviderDot provider={item.provider} />
+                      {LABELS[item.provider]}
+                    </span>
+                    <button type="button" className="text-[13px] text-muted hover:text-ink" onClick={() => select(item.id, true)}>
+                      单独看，带机器面板
+                    </button>
+                  </header>
+                  <Chat thread={item} />
+                </section>
+              ))}
+            </div>
+          ) : thread ? (
             <Chat key={thread.id} thread={thread} />
           ) : (
             <div className="m-auto flex max-w-sm flex-col items-start gap-3 p-6">
@@ -89,7 +129,7 @@ function Workbench() {
             </div>
           )}
         </main>
-        <aside className={`${on('panel')} min-h-0 min-w-0 flex-col lg:border-l lg:border-line`}>
+        <aside className={`${both ? (view === 'panel' ? 'flex lg:hidden' : 'hidden') : on('panel')} min-h-0 min-w-0 flex-col lg:border-l lg:border-line`}>
           {thread && providers.data && (
             <SidePanel
               key={`${thread.id}:${thread.provider}`}

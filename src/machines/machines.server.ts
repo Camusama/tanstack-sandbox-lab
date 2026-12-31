@@ -307,6 +307,7 @@ export function machineService(
       try {
         await work.keep(threadId, id)
         checkpoints.add(id, threadId, provider, (await handle.snapshot(label)).id, label)
+        return id
       } catch (error) {
         await work.dropCopy(threadId, id).catch(() => undefined)
         throw error

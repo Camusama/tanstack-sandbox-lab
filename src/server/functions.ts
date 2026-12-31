@@ -1,7 +1,8 @@
 /** 页面能调的服务端动作（TanStack Start server function）。 */
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { APPROVAL_MODES, PROVIDER_IDS, STORE_FILES, WATCH_MINUTES } from '../lib/types'
+import { randomUUID } from 'node:crypto'
+import { APPROVAL_MODES, COMPARE, PROVIDER_IDS, STORE_FILES, WATCH_MINUTES } from '../lib/types'
 import type { StoreState, WorkState } from '../lib/types'
 import { listSkills, readSkillFile, SKILLS_FOLDER } from '../agent/skills.server'
 import { runCommand } from '../machines/commands.server'
@@ -50,6 +51,15 @@ export const createThread = createServerFn({ method: 'POST' })
     const ready = PROVIDER_IDS.find((id) => !providerInfo(id).missing)
     return lab().threads.create(data.provider ?? ready ?? 'e2b')
   })
+
+/** 「两家对比」：每家建一条对话。页面打开它们时各自发出第一句话，开始跑同一个 skill */
+export const createComparison = createServerFn({ method: 'POST' }).handler(() => {
+  const infos = PROVIDER_IDS.map(providerInfo)
+  const lacking = infos.find(({ missing }) => missing)
+  if (lacking) throw new Error(`两家都能用才能比。${lacking.label}：${lacking.missing}`)
+  const pairId = randomUUID()
+  return infos.map(({ id, label }) => lab().threads.create(id, `${COMPARE.title} · ${label}`, pairId))
+})
 
 export const renameThread = createServerFn({ method: 'POST' })
   .validator(threadId.extend({ title: z.string().trim().min(1).max(80) }))

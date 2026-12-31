@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS threads (
   title text NOT NULL,
   provider text NOT NULL,
   approval text NOT NULL,
+  pair_id text,
   created_at integer NOT NULL,
   updated_at integer NOT NULL
 );

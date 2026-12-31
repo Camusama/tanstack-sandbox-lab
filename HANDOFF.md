@@ -59,7 +59,7 @@
   机器一直没醒；叫醒跑命令 E2B 3.1 秒、Sprites 5.0 秒，看得到睡着时的改动。
 - 定时检查（2026-12-31）：在页面上用真模型建过、提醒过、让它看过，全程没开机器。
 
-- 两家同场对比（2026-12-31，`pnpm live-drill` 三个都过，页面上用真模型跑过盯降价和记账本），结论见「两家到底差在哪」。
+- 两家对比（2026-12-31）：命令行和页面真模型都跑完整场，中途刷新、停下也试过，结论见「两家到底差在哪」。
 
 没验证的：
 
@@ -91,7 +91,7 @@ src/machines/providers.server.ts  两家的配置，加一家从这里开始
 src/machines/machines.server.ts   一条对话在每家一台机器；发现断了、换新机器、接着挂；存档、预览
 src/machines/sprites.server.ts    官方 Sprites 包的补丁，见下
 src/machines/preview-proxy.server.ts  预览转发
-src/drills/                       两家同场对比：临时机器和它能做的动作、按步骤跑
+src/drills/                       对比任务：能对这条对话的机器做的动作、按步骤跑
 src/watches/                      定时检查：取网页、挑出要比的部分、比较、提醒
 src/server/functions.ts           页面能调的全部服务端动作
 src/store/                        SQLite，文件在 data/lab.db
@@ -146,11 +146,14 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 
 自带的盘不算差别：两家睡着再醒都在，删了都没。跨机器、跨两家要用的文件放 R2。
 
-- `/morning-brief`、`/expense-tracker`、`/deal-watch` 是三场对比。SKILL.md 里 `machines: both`，用 `run_drill` 跑（`src/drills/`），
-  另开两台临时机器，不碰对话的机器，跑完删掉。漏删的（服务半路被杀）下次跑对比时清掉开始超过两小时的。
-- 步骤写在各自的 `scripts/drill.mjs`，由**后端**执行，因为要用两家的钥匙；里面不许分是哪一家。同目录的 `.py` 放进机器里跑。
-- 能对机器做的动作在 `box.server.ts`，加一场对比通常只写一个 skill 文件夹。
-- 项目的 Sprites 令牌不能改已有机器的配置（403），所以「不许睡」只能在建机器时写。
+- 「两家对比」按键：`createComparison` 一次建两条对话，`threads.pair_id` 相同。页面看到成对的就左右并排（网址带 `solo` 只看一条），
+  空的成对对话一打开就自己发出 `/personal-assistant`（`COMPARE`，在 `lib/types.ts`）。这两条里跑 `run_drill` 不用再批准，别的操作照旧。
+- **一条对话只用自己那台机器**，不在一条对话里同时跑两家，这是用户定的。
+- 步骤写在 `skills/personal-assistant/scripts/drill.mjs`，由**后端**执行（`run_drill`，`src/drills/`），因为要用服务商的钥匙；
+  里面不许分是哪一家。同目录的 `.py` 放进机器里跑。能对机器做的动作在 `box.server.ts`。跑完或停下都会把装的服务和定时收拾掉。
+- Sprites 一直开着靠机器里的程序自己续（`sprite-env keep-awake`，一次最多一小时，可以一直续）。对比里只续半小时左右，定时也只在这一两个小时里有效，
+  本机服务半路没了也不会一直计费。项目的令牌不能改已有机器的 `auto_idle`（403），所以没用它。
+- Sprites 名叫 `http` 的服务删不掉（409），只能换。
 - E2B 给已有机器延时，超过上限不报错，悄悄按上限给；建机器时写超了才报错。还有机器在用的存档删不掉，要先关机器。
 - Sprites 的服务和定时用 `sprite` 用户跑，E2B 用 root，对比里统一成 root。
 

@@ -10,9 +10,7 @@ vi.mock('../src/machines/model-access.server', () => ({ hasModelKey: vi.fn(() =>
 test('每个 skill 都读得到，分得清要不要机器', async () => {
   const found = (await listSkills()).map(({ name, scripts, resources, needsModel }) => ({ name, scripts, resources, needsModel }))
   expect(found).toEqual([
-    { name: 'deal-watch', scripts: ['scripts/drill.mjs', 'scripts/watch.py'], resources: [], needsModel: false },
     { name: 'doc-digest', scripts: ['scripts/digest.py'], resources: [], needsModel: true },
-    { name: 'expense-tracker', scripts: ['scripts/drill.mjs', 'scripts/ledger.py'], resources: [], needsModel: false },
     {
       name: 'game-arena',
       scripts: ['scripts/arena.mjs', 'scripts/lib/model.mjs', 'scripts/lib/referee.mjs', 'scripts/lib/site.mjs', 'scripts/stage.mjs'],
@@ -20,7 +18,12 @@ test('每个 skill 都读得到，分得清要不要机器', async () => {
       needsModel: true,
     },
     { name: 'meeting-minutes', scripts: [], resources: ['references/template.md'], needsModel: false },
-    { name: 'morning-brief', scripts: ['scripts/brief.py', 'scripts/drill.mjs'], resources: [], needsModel: false },
+    {
+      name: 'personal-assistant',
+      scripts: ['scripts/brief.py', 'scripts/drill.mjs', 'scripts/ledger.py', 'scripts/watch.py'],
+      resources: [],
+      needsModel: false,
+    },
   ])
 })
 

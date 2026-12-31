@@ -1,12 +1,9 @@
-"""记账本：账存在机器自己盘上的 SQLite，每记一笔往 R2 备份一份。R2 挂在哪由第一个参数说。"""
-import json, os, pathlib, shutil, sqlite3, sys
+"""记账本：账存在机器自己盘上的 SQLite，会被故意弄坏，再退回存档。"""
+import json, os, pathlib, sqlite3
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 BOOK = pathlib.Path(__file__).parent / "ledger.db"
-BACKUP = pathlib.Path(sys.argv[1]) / "ledger.db"
 
-if not BOOK.exists() and BACKUP.exists():
-    shutil.copyfile(BACKUP, BOOK)
 db = sqlite3.connect(BOOK)
 db.execute("create table if not exists spent (item text, amount real)")
 db.commit()
@@ -33,7 +30,6 @@ class Ledger(BaseHTTPRequestHandler):
         entry = json.loads(self.rfile.read(int(self.headers["content-length"])))
         db.execute("insert into spent values (?, ?)", (entry["item"], entry["amount"]))
         db.commit()
-        shutil.copyfile(BOOK, BACKUP)
         self.reply(summary())
 
     def log_message(self, *_):

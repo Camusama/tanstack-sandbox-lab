@@ -6,6 +6,7 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { fenceUrls } from '../lib/markdown'
 import { machineKey, threadsQuery, watchesQuery } from '../lib/queries'
+import { COMPARE } from '../lib/types'
 import type { DrillRow, SkillProgress, Thread } from '../lib/types'
 import { setApproval } from '../server/functions'
 import { SlashMenu, useSlash } from './SlashMenu'
@@ -21,7 +22,6 @@ const EXAMPLES = [
   '看看这台机器是什么系统，装了哪些语言',
   '写一个倒计时网页，跑起来给我网址',
   '/game-arena 一只猫在躲陨石',
-  '/deal-watch',
   '把这段整理成会议纪要：小李下周三前改完登录页；涨价没定，要先查竞品价格；大家同意先上安卓版',
   '把工作区里的文件都读完，写一份摘要',
 ]
@@ -70,6 +70,14 @@ export function Chat({ thread }: { thread: Thread }) {
     pinned.current = true
     void chat.sendMessage(text)
   }
+
+  // 「两家对比」建的对话，打开就自己开跑，不用人再输入
+  const started = useRef(false)
+  useEffect(() => {
+    if (!thread.pairId || started.current || isHydrating || busy || messages.length) return
+    started.current = true
+    send(COMPARE.message)
+  })
 
   return (
     <>
