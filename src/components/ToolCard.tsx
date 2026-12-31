@@ -17,6 +17,9 @@ const NAMES: Record<string, string> = {
   read_skill_resource: '读 skill 附件',
   run_skill_script: '在沙箱里跑 skill',
   open_preview: '开预览',
+  create_watch: '加定时检查',
+  list_watches: '看定时检查',
+  delete_watch: '删定时检查',
 }
 
 /** 参数可能还在流式传，也可能是断在半截的 JSON */
@@ -43,6 +46,7 @@ const list = (value: unknown, key: string): string => {
 /** 收起来时那一行显示什么 */
 const headline = (input: unknown) =>
   (field(input, 'skill') && `${field(input, 'skill')} ${field(input, 'script') || field(input, 'path')}`) ||
+  field(input, 'title') ||
   field(input, 'name') ||
   field(input, 'command') ||
   field(input, 'path') ||
@@ -51,6 +55,12 @@ const headline = (input: unknown) =>
 /** 要人批准的内容，必须完整给人看到 */
 function Detail({ input }: { input: unknown }) {
   const blocks = [
+    ['盯什么', field(input, 'title')],
+    ['网址', field(input, 'url')],
+    ['隔多少分钟', field(input, 'minutes')],
+    ['只比这一项', field(input, 'jsonPath')],
+    ['只比带这几个字的行', field(input, 'keyword')],
+    ['编号', field(input, 'id')],
     ['命令', field(input, 'command')],
     ['端口', field(input, 'port')],
     ['Skill', field(input, 'skill')],

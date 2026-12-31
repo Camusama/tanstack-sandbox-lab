@@ -4,20 +4,28 @@
  *   saves/<id>/   存档那一刻的 files/，整份复制
  *
  * 机器写进 /workspace 的文件由挂载程序传上来，这里只看 R2 里实际有什么。
- * 页面上的「文件」直接读写 R2，没有机器也能用。
+ * 页面上的「文件」直接读写 R2，没有机器也能用。agent 的文件工具在机器睡着时也走这里，不叫醒它。
  */
 import type { DatabaseSync } from 'node:sqlite'
 import { WORK_SHOWN, WORKSPACE } from '../lib/types'
 import type { FileEntry, ProviderId, WorkEvent, WorkSave } from '../lib/types'
 import { workspacePath } from '../machines/paths'
 import { inBatches } from './r2.server'
-import type { Bucket, Listed } from './r2.server'
+import type { Bucket, Listed, StoredObject } from './r2.server'
 
 const KEEP_EVENTS = 100
 /** 后台服务随时可能写文件，页面开着时隔一阵重新看一眼 */
 const STALE_MS = 30_000
 const READ_LIMIT = 512 * 1024
 const INSTALLED = /(^|\/)(node_modules|\.venv|venv|__pycache__|\.cache|\.git)\//
+
+const textOf = (found: StoredObject | null): string => {
+  if (!found) throw new Error('这个文件不在了')
+  if (found.body.length > READ_LIMIT)
+    throw new Error(`文件有 ${Math.round(found.body.length / 1024)} KB，超过 512 KB，不能直接打开`)
+  if (found.body.includes(0)) throw new Error('这是二进制文件，不能当文本打开')
+  return found.body.toString('utf8')
+}
 
 type EventInput = WorkEvent extends infer E ? (E extends unknown ? Omit<E, 'at'> : never) : never
 
@@ -80,9 +88,9 @@ export function workStore(db: DatabaseSync, bucket: Bucket) {
   /** 一个文件，或者一个目录和它里面的全部 */
   const under = (objects: Array<Listed>, name: string) =>
     objects.filter((object) => object.name === name || object.name.startsWith(`${name}/`))
-  const changed = async (threadId: string, path: string) => {
+  const changed = async (threadId: string, path: string, by: 'page' | 'agent' = 'page') => {
     await look(threadId)
-    note(threadId, { kind: 'edited', path })
+    note(threadId, { kind: 'edited', path, by })
   }
 
   const replace = async (from: string, to: string) => {
@@ -138,16 +146,19 @@ export function workStore(db: DatabaseSync, bucket: Bucket) {
         )
       },
       async read(path: string): Promise<string> {
-        const found = await bucket.get(files(threadId) + fileIn(path))
-        if (!found) throw new Error('这个文件不在了')
-        if (found.body.length > READ_LIMIT)
-          throw new Error(`文件有 ${Math.round(found.body.length / 1024)} KB，超过 512 KB，不能直接打开`)
-        if (found.body.includes(0)) throw new Error('这是二进制文件，不能当文本打开')
-        return found.body.toString('utf8')
+        return textOf(await bucket.get(files(threadId) + fileIn(path)))
       },
-      async write(path: string, content: string) {
+      async write(path: string, content: string, by?: 'page' | 'agent') {
         await bucket.put(files(threadId) + fileIn(path), content)
-        await changed(threadId, fileIn(path))
+        await changed(threadId, fileIn(path), by)
+      },
+      /** 读出来改了再写回去。中间被别处改过就不写，不会盖掉 */
+      async edit(path: string, change: (text: string) => string, by?: 'page' | 'agent') {
+        const name = files(threadId) + fileIn(path)
+        const found = await bucket.get(name)
+        const next = change(textOf(found))
+        if (!(await bucket.put(name, next, found!.etag))) throw new Error('这个文件刚被别处改过，重新读一遍再改')
+        await changed(threadId, fileIn(path), by)
       },
       async mkdir(path: string) {
         await bucket.put(`${files(threadId)}${fileIn(path)}/`, '')

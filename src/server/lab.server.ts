@@ -7,6 +7,7 @@ import { threadStore } from '../store/threads.server'
 import { workStore } from '../store/work-store.server'
 import { machineService } from '../machines/machines.server'
 import { machineMounts } from '../machines/mounts.server'
+import { startTicking, watchService } from '../watches/watches.server'
 import type { Thread } from '../lib/types'
 
 function build() {
@@ -16,6 +17,8 @@ function build() {
   const work = workStore(db, bucket)
   const store = fixedStore(bucket)
   const mounts = machineMounts(config, store)
+  const watches = watchService(db)
+  startTicking(watches)
   return {
     persistence: sqlitePersistence(db),
     threads: threadStore(db),
@@ -23,6 +26,7 @@ function build() {
     mounts,
     work,
     store,
+    watches,
     /** 页面上显示固定存储在哪 */
     place: { bucket: config.bucket, prefix: config.prefix },
   }

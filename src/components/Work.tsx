@@ -21,7 +21,7 @@ const short = (id: string) => (id.length > 12 ? `…${id.slice(-6)}` : id)
 const TONES = { warn: 'bg-warn', ok: 'bg-ok', danger: 'bg-danger', plain: 'bg-muted' }
 
 function describe(event: WorkEvent): { tone: keyof typeof TONES; text: string } {
-  if (event.kind === 'edited') return { tone: 'plain', text: `在页面上改了 ${event.path}，直接写进 R2` }
+  if (event.kind === 'edited') return { tone: 'plain', text: event.by === 'agent' ? `agent 写了 ${event.path}，直接进 R2，没叫醒机器` : `在页面上改了 ${event.path}，直接写进 R2` }
   const machine = short(event.sandboxId)
   switch (event.kind) {
     case 'started':

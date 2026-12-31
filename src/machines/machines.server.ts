@@ -52,7 +52,11 @@ export function machineService(
   work: WorkStore,
   mounts: Pick<MachineMounts, 'attach' | 'everMounted' | 'settle'>,
   openProvider: OpenProvider = (id) => providerEntry(id).open(),
+  control: Pick<ReturnType<typeof providerEntry>, 'awake' | 'keepForPreview'> | null = null,
 ) {
+  const controls = (id: ProviderId) => control ?? providerEntry(id)
+  /** 开过预览的机器。网址只在这次服务运行期间有效，所以记在内存里就够 */
+  const previewed = new Set<string>()
   const instances = sqliteInstanceStore(db)
   const checkpoints = checkpointStore(db)
 
@@ -181,7 +185,7 @@ export function machineService(
           new Promise<void>((done) => (wake = done)),
         ])
         if (finished) return
-        // 顺带续时：E2B 从最后一次连接算起 10 分钟就暂停
+        // 顺带续时：E2B 从最后一次连接算起 2 分钟就暂停
         const alive = await openProvider(provider)
           .resume({ id: handle.id })
           .catch(() => undefined)
@@ -210,6 +214,7 @@ export function machineService(
       if (await isDead(provider, handle.id)) throw new MachineLost()
       failed(error)
     }
+    if (previewed.has(handle.id)) await controls(provider).keepForPreview?.(handle.id).catch(() => undefined)
     if ('error' in outcome) throw outcome.error
     return outcome.value
   }
@@ -224,6 +229,12 @@ export function machineService(
     }
   }
 
+  /** 现在醒着没有，不会把它叫醒。没有机器、断了都算没醒 */
+  const awake = async (threadId: string, provider: ProviderId): Promise<boolean> => {
+    const row = record(threadId, provider)
+    return row ? controls(provider).awake(String(row.provider_sandbox_id)) : false
+  }
+
   const destroy = async (threadId: string, provider: ProviderId) => {
     if (record(threadId, provider)) await definition(provider).destroy(context(threadId))
     await forgetCheckpoints(threadId, provider)
@@ -234,6 +245,7 @@ export function machineService(
     prepare,
     working,
     status,
+    awake,
     destroy,
 
     /** 人主动删机器：先等最后写的文件传完 */
@@ -274,6 +286,8 @@ export function machineService(
       if (previewPort !== null && port !== previewPort)
         throw new Error(`${label} 只能预览 ${previewPort} 端口，把服务改到这个端口再试`)
       const { url, headers } = await handle.ports.connect(port)
+      previewed.add(handle.id)
+      await controls(provider).keepForPreview?.(handle.id)
       return localPreview(url, headers ?? {})
     },
 

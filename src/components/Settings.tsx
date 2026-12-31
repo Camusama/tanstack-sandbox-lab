@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { Settings, X } from 'lucide-react'
 import { SettingsFiles } from './SettingsFiles'
 import { SettingsSkills } from './SettingsSkills'
+import { SettingsWatches } from './Watches'
 import { Button, IconButton } from './ui'
 
 const PAGES = [
   { id: 'skills', label: 'Skill' },
   { id: 'files', label: '对话文件' },
+  { id: 'watches', label: '定时检查' },
 ] as const
 
 export function SettingsButton({ current }: { current: string | undefined }) {
@@ -87,9 +89,9 @@ function SettingsDialog({ current, onClose }: { current: string | undefined; onC
             <Button onClick={() => setNext(null)}>接着改</Button>
           </div>
         )}
-        {page === 'skills' ? (
-          <SettingsSkills />
-        ) : (
+        {page === 'skills' && <SettingsSkills />}
+        {page === 'watches' && <SettingsWatches current={current} />}
+        {page === 'files' && (
           <SettingsFiles
             picked={thread}
             onPick={(id) => leave(() => setThread(id))}

@@ -33,6 +33,8 @@
   带 `tanstack-sandbox-lab-model` 标签的机器，新建的机器会自动带上这个标签。
   重建时用 `POST /v1/tokens`，`policy` 里写 `name_prefix` 和 `label`。
   hatch-os-lab 的令牌限定了它自己的前缀，本项目用不了。
+- 参考 [这篇文章](https://michaelsiu.me/blog/personal-agent-on-modal) 的思路（2026-12-31）：只有跑命令才叫醒机器，定时检查不经过机器。
+  只学思路，沙箱还是 Sprites 和 E2B，没有换成 Modal。
 - 跟主人用中文沟通。
 
 ## 现在到哪一步
@@ -51,9 +53,12 @@
 - 游戏擂台（2026-12-30）：在页面上打斜杠选中，E2B 和 Sprites 都跑完整场，两个游戏都用键盘鼠标真玩过；
   游戏里读外层页面、读存储、联网都试过，全被拦下。高峰价一场约 $0.03 到 $0.05，一两分钟；修得多会更贵更久。
 
+- 不叫醒机器（2026-12-31，`pnpm live` 两家都过）：E2B 闲 121 秒、Sprites 闲 31 秒自己睡着；睡着时写、改、读文件 0.2 到 0.6 秒，
+  机器一直没醒；叫醒跑命令 E2B 3.1 秒、Sprites 5.0 秒，看得到睡着时的改动。
+- 定时检查（2026-12-31）：在页面上用真模型建过、提醒过、让它看过，全程没开机器。
+
 没验证的：
 
-- E2B 闲置 10 分钟暂停之后再叫醒，没有等着看过。
 - 本机服务自己在任务中途被杀：对话和机器都还在，要用户再发一句才会继续，没有专门测过。
 - 上万个文件的工作区没有试过，最多试过不到九百个（装依赖）。
 
@@ -80,6 +85,7 @@ src/machines/providers.server.ts  两家的配置，加一家从这里开始
 src/machines/machines.server.ts   一条对话在每家一台机器；发现断了、换新机器、接着挂；存档、预览
 src/machines/sprites.server.ts    官方 Sprites 包的补丁，见下
 src/machines/preview-proxy.server.ts  预览转发
+src/watches/                      定时检查：取网页、挑出要比的部分、比较、提醒
 src/server/functions.ts           页面能调的全部服务端动作
 src/store/                        SQLite，文件在 data/lab.db
 src/components/                   页面；StoreCards 是人设和记忆，Work 是存和断的状态，StoreInfo 是说明
@@ -117,6 +123,23 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
   `stage.mjs` 在 8080 开展厅。作品和 `state.json` 在工作区 `arena/<编号>/`，同一句话再跑会接着做。
   写代码不开思考（开了又慢又贵还常写不完），修错只交改动片段。游戏不可信，靠响应头里的 `sandbox` 和 `default-src 'none'` 隔离。
 - 沙箱里的程序拿不到钥匙，但能借它调 DeepSeek，花的是账户余额，这一点两家都没有限额。
+
+## 什么时候叫醒机器
+
+- `run_command`、`start_service`、`run_skill_script`、`open_preview` 会叫醒。聊天、读写文件不会。
+- 四个文件工具先问服务商机器醒没醒（`machines.awake()`，问不会叫醒它）：睡着或没有，直接读写 R2；醒着才经过机器。
+  醒着也直接读 R2 的话，还开着没关的日志读不到；直接写 R2 的话，正在跑的 Vite 收不到文件变动，页面不会更新。
+- 直接改 R2 时带 etag，读和写之间被别处改过就报错，不会盖掉。
+- E2B 闲 2 分钟暂停。开过预览的机器每次干完活留 10 分钟（`keepForPreview`），记在内存里，重启服务就忘了，预览网址那时也失效了。
+
+## 定时检查
+
+- `src/watches/`：每 15 秒看一眼谁到点了，取网页，和上次比，变了写一条 `watch_changes`，页面 10 秒内看到。不开机器、不调模型。
+- 第一次有请求进来才开始计时（`lab()` 是用到才建的），所以重启服务后要打开一次页面。没开着时欠的，开了以后补查一次。
+- **只许去公网**（`fetch.server.ts`）：网址可能是 agent 填的，而它跑在主人电脑上。连接时用的就是核对过的地址，每次跳转重新核对。别放宽。
+- 网页内容不进系统提示词。提醒里点「让它看看」只发一句话，agent 自己用 `list_watches` 去读，当资料看。
+- 变了只提醒，不自动跑 agent：网页是外人写的，不能让它的改动自己触发命令。定时叫 agent 做事也还没做。
+- 连着 3 次查不成提醒一次。
 
 ## 机器断了怎么接上
 

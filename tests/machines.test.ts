@@ -2,12 +2,14 @@ import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import { runSandboxInstanceStoreConformance } from '@tanstack/ai-sandbox/testkit'
 import { beforeEach, expect, test } from 'vitest'
 import type { ProviderId } from '../src/lib/types'
+import { machineTools } from '../src/agent/tools.server'
 import { machineService } from '../src/machines/machines.server'
 import { openDatabase } from '../src/store/db.server'
 import { sqliteInstanceStore } from '../src/store/instances.server'
 import { threadStore } from '../src/store/threads.server'
 import { workStore } from '../src/store/work-store.server'
 import type { Bucket } from '../src/store/r2.server'
+import { watchService } from '../src/watches/watches.server'
 import { memoryBucket } from './memory-bucket'
 
 runSandboxInstanceStoreConformance('SQLite', () => sqliteInstanceStore(openDatabase(':memory:')))
@@ -19,10 +21,12 @@ let destroyFails: boolean
 let bucket: Bucket
 let attached: Array<string>
 let mounted: boolean
+let awake: Set<string>
 beforeEach(() => {
   bucket = memoryBucket()
   attached = []
   mounted = true
+  awake = new Set()
   alive = new Set()
   created = 0
   destroyFails = false
@@ -62,7 +66,7 @@ const mounts = {
   settle: async () => 0,
 }
 const service = (db = openDatabase(':memory:'), open = fake) =>
-  machineService(db, workStore(db, bucket), mounts, open)
+  machineService(db, workStore(db, bucket), mounts, open, { awake: async (id) => awake.has(id) && alive.has(id) })
 
 test('同一条对话一直用同一台，服务重启后也是', async () => {
   const db = openDatabase(':memory:')
@@ -121,6 +125,33 @@ test('从没挂上过 R2 的机器，删的时候不再去挂', async () => {
   await machines.retire('t1', 'sprites')
   expect(attached).toEqual([])
   expect(alive.size).toBe(0)
+})
+
+test('机器睡着或还没开，文件工具直接对 R2，不开也不叫醒；醒着才经过机器', async () => {
+  const db = openDatabase(':memory:')
+  const machines = service(db)
+  const work = workStore(db, bucket)
+  const thread = { id: 't1', title: '', provider: 'e2b', approval: 'auto', createdAt: 0, updatedAt: 0 } as const
+  const tools = machineTools(thread, machines, work, watchService(db), new AbortController().signal)
+  const use = (name: string, input: object) => {
+    const tool = tools.find((item) => item.name === name) as unknown as { execute: (input: object) => Promise<unknown> }
+    return tool.execute(input)
+  }
+  await use('write_file', { path: 'a/b.txt', content: '一 二' })
+  await use('edit_file', { path: '/home/user/workspace/a/b.txt', oldText: '二', newText: '三' })
+  await expect(use('edit_file', { path: 'a/b.txt', oldText: '没有', newText: '' })).rejects.toThrow('0 次')
+  expect(await use('read_file', { path: 'a/b.txt' })).toBe('一 三')
+  expect(await use('list_files', { path: '.' })).toEqual(['a/'])
+  expect(created).toBe(0)
+  expect(work.events('t1').map((e) => e.kind === 'edited' && e.by)).toEqual(['agent', 'agent'])
+
+  const { id } = await machines.open('t1', 'e2b')
+  attached = []
+  await use('read_file', { path: 'a/b.txt' })
+  expect(attached).toEqual([])
+  awake.add(id)
+  await use('write_file', { path: 'c.txt', content: '' })
+  expect(attached).toEqual([`${id} t1`])
 })
 
 test('标题只用第一句话起一次，改过名就不再动', () => {

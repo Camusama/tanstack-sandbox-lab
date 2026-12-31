@@ -36,6 +36,16 @@ test('不能删掉、跳出工作区，也不能盖掉已有的', async () => {
   await expect(work.latest('../x')).rejects.toThrow()
 })
 
+test('改文件时中间被别处改过，就不写', async () => {
+  await work.files('t1').write('x.txt', '甲')
+  const racing = work.files('t1').edit('x.txt', (text) => {
+    void bucket.put('work/t1/files/x.txt', '别处写的')
+    return text + '乙'
+  })
+  await expect(racing).rejects.toThrow('别处')
+  expect(await work.files('t1').read('x.txt')).toBe('别处写的')
+})
+
 test('记下机器改了几个、删了几个，没变化不记', async () => {
   for (const name of ['a', 'b', 'c']) await bucket.put(`work/t1/files/${name}`, name)
   expect(await work.latest('t1')).toMatchObject({ count: 3, size: 3 })

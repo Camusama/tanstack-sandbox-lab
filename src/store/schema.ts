@@ -55,6 +55,34 @@ CREATE TABLE IF NOT EXISTS work_events (
   event_json text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS work_events_thread ON work_events (thread_id, id);
+CREATE TABLE IF NOT EXISTS watches (
+  id text PRIMARY KEY NOT NULL,
+  thread_id text NOT NULL,
+  title text NOT NULL,
+  url text NOT NULL,
+  json_path text NOT NULL,
+  keyword text NOT NULL,
+  minutes integer NOT NULL,
+  paused integer NOT NULL DEFAULT 0,
+  value text NOT NULL,
+  error text NOT NULL DEFAULT '',
+  failures integer NOT NULL DEFAULT 0,
+  checks integer NOT NULL DEFAULT 0,
+  checked_at integer NOT NULL,
+  next_at integer NOT NULL,
+  created_at integer NOT NULL
+);
+CREATE TABLE IF NOT EXISTS watch_changes (
+  id integer PRIMARY KEY AUTOINCREMENT,
+  watch_id text NOT NULL,
+  thread_id text NOT NULL,
+  kind text NOT NULL,
+  at integer NOT NULL,
+  before_text text NOT NULL,
+  after_text text NOT NULL,
+  seen integer NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS watch_changes_watch ON watch_changes (watch_id, id);
 DROP TABLE IF EXISTS ready_machines;
 CREATE TABLE IF NOT EXISTS checkpoints (
   id text PRIMARY KEY NOT NULL,

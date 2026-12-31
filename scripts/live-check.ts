@@ -6,8 +6,9 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { PROVIDER_IDS } from '../src/lib/types'
-import type { ProviderId, StoreFileName } from '../src/lib/types'
+import type { ProviderId, StoreFileName, Thread } from '../src/lib/types'
 import { runSkillScript } from '../src/agent/skills.server'
+import { machineTools } from '../src/agent/tools.server'
 import { runCommand, startService } from '../src/machines/commands.server'
 import { MachineLost, machineService, workspaceFiles } from '../src/machines/machines.server'
 import { providerInfo } from '../src/machines/providers.server'
@@ -16,6 +17,7 @@ import { openDatabase } from '../src/store/db.server'
 import { fixedStore } from '../src/store/fixed-store.server'
 import { r2Bucket, r2Config } from '../src/store/r2.server'
 import { workStore } from '../src/store/work-store.server'
+import { watchService } from '../src/watches/watches.server'
 
 const PORT = 8080
 const wanted = process.argv.slice(2)
@@ -94,6 +96,34 @@ for i in 1 2 3; do echo $i >> log; done; test "$(wc -l < log)" -eq 3; rm -r d2; 
       const again = await machineService(db, work, mounts).open(threadId, provider)
       expect(again.id === handle.id, `换成了 ${again.id}`)
       expect((await workspaceFiles(again, provider).read('keep.txt')) === 'v1', '文件丢了')
+    })
+
+    await step('等它自己睡着，读写文件不叫醒它，跑命令才醒', async () => {
+      const thread: Thread = { id: threadId, title: '', provider, approval: 'auto', createdAt: 0, updatedAt: 0 }
+      const tools = machineTools(thread, machines, work, watchService(db), new AbortController().signal)
+      const use = async (name: string, input: object) => {
+        const tool = tools.find((item) => item.name === name) as unknown as { execute: (input: object) => Promise<unknown> }
+        const started = Date.now()
+        const result = await tool.execute(input)
+        return { result, seconds: ((Date.now() - started) / 1000).toFixed(1) }
+      }
+      const waiting = Date.now()
+      while (await machines.awake(threadId, provider)) {
+        expect(Date.now() - waiting < 300_000, '5 分钟还没睡')
+        await new Promise((done) => setTimeout(done, 3000))
+      }
+      log(`  闲了 ${Math.round((Date.now() - waiting) / 1000)} 秒睡着`)
+      const wrote = await use('write_file', { path: 'asleep.txt', content: '一 二' })
+      const edited = await use('edit_file', { path: 'asleep.txt', oldText: '二', newText: '三' })
+      const read = await use('read_file', { path: 'keep.txt' })
+      expect(read.result === 'v1', `读到 ${String(read.result)}`)
+      expect(!(await machines.awake(threadId, provider)), '读写文件把机器叫醒了')
+      const woke = await use('run_command', { command: 'cat asleep.txt; echo 醒 > woke.txt' })
+      expect((woke.result as { stdout: string }).stdout === '一 三', `机器看到的是 ${JSON.stringify(woke.result)}`)
+      expect(await machines.awake(threadId, provider), '跑了命令，状态却还是睡着')
+      const again = await use('read_file', { path: 'woke.txt' })
+      expect(again.result === '醒\n', '读不到刚写的')
+      log(`  睡着时：写 ${wrote.seconds} 秒，改 ${edited.seconds} 秒，读 ${read.seconds} 秒；叫醒跑命令 ${woke.seconds} 秒；醒着时读 ${again.seconds} 秒`)
     })
 
     await step('起服务，打开预览网址', async () => {

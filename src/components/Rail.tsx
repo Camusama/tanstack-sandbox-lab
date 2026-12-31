@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Bell, Check, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { threadsQuery } from '../lib/queries'
 import type { Thread } from '../lib/types'
 import { deleteThread, renameThread } from '../server/functions'
 import { SettingsButton } from './Settings'
 import { StoreCards } from './StoreCards'
+import { useUnseen } from './Watches'
 import { Button, ErrorNote, IconButton, ProviderDot } from './ui'
 
 export function Rail({
@@ -56,6 +57,7 @@ function ThreadRow({
 }) {
   const client = useQueryClient()
   const [mode, setMode] = useState<'view' | 'rename' | 'delete'>('view')
+  const unseen = useUnseen(thread.id).length
   const refresh = () => client.invalidateQueries({ queryKey: threadsQuery.queryKey })
 
   const rename = useMutation({
@@ -131,6 +133,7 @@ function ThreadRow({
       >
         <ProviderDot provider={thread.provider} />
         <span className={`truncate ${active ? 'font-medium' : ''}`}>{thread.title}</span>
+        {unseen > 0 && <Bell size={13} aria-label={`${unseen} 条定时检查的提醒`} className="shrink-0 text-warn" />}
       </button>
       <span
         className={`${active ? 'flex' : 'hidden'} group-focus-within:flex group-hover:flex`}

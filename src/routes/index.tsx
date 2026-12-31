@@ -79,7 +79,7 @@ function Workbench() {
                 <>
                   <h1 className="text-lg font-semibold">还没有对话</h1>
                   <p className="text-muted">
-                    每条对话配一台云端沙箱机器，第一次用到文件或命令时才会开机。
+                    每条对话配一台云端沙箱机器，第一次跑命令时才会开机。
                   </p>
                   <Button look="primary" onClick={() => create.mutate()} disabled={create.isPending}>
                     新建对话

@@ -36,7 +36,7 @@ function lastWords(messages: ReadonlyArray<unknown>): string {
 
 async function post(request: Request): Promise<Response> {
   const params = await chatParamsFromRequest(request)
-  const { threads, machines, persistence, store } = lab()
+  const { threads, machines, work, watches, persistence, store } = lab()
   const thread = threads.get(params.threadId)
   if (!thread) return new Response('这条对话不存在', { status: 404 })
   if (await persistence.stores.runs.findActiveRun!(thread.id))
@@ -55,7 +55,7 @@ async function post(request: Request): Promise<Response> {
       ...(params.parentRunId ? { parentRunId: params.parentRunId } : {}),
       ...(params.resume ? { resume: params.resume } : {}),
       systemPrompts: [systemPrompt(thread, await store.list()), ...order],
-      tools: machineTools(thread, machines, run.controller.signal),
+      tools: machineTools(thread, machines, work, watches, run.controller.signal),
       agentLoopStrategy: maxIterations(40),
       abortController: run.controller,
       middleware: [

@@ -1,19 +1,26 @@
 /** 两家沙箱的配置。加一家只改这一个文件和 lib/types.ts 里的 PROVIDER_IDS。 */
 import { e2bSandbox } from '@tanstack/ai-sandbox-e2b'
 import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
-import { Sandbox as E2B } from 'e2b'
+import { Sandbox as E2B, SandboxNotFoundError } from 'e2b'
 import type { ProviderId, ProviderInfo } from '../lib/types'
 import { R2_ENV } from '../store/r2.server'
-import { restoreSprite, sprites, SPRITES_ROOT } from './sprites.server'
+import { restoreSprite, spriteAwake, sprites, SPRITES_ROOT } from './sprites.server'
 
 const env = (name: string) => process.env[name]?.trim() ?? ''
 const minutes = (n: number) => n * 60_000
+/** 平时干完活就尽快睡；开着预览的要留给人看 */
+const E2B_IDLE = minutes(2)
+const E2B_PREVIEW = minutes(10)
 
 interface ProviderEntry extends Omit<ProviderInfo, 'id' | 'missing'> {
   needs: Array<string>
   /** /workspace 在这家机器上的真实位置，命令输出里会看到它 */
   root: string
   open: () => SandboxProvider
+  /** 机器现在醒着没有。只查状态，不会把它叫醒；没有这台也算没醒 */
+  awake: (sandboxId: string) => Promise<boolean>
+  /** 有网页预览开着，晚点再睡。没有就是这家不用管 */
+  keepForPreview?: (sandboxId: string) => Promise<unknown>
   restore?: (handle: SandboxHandle, snapshotId: string) => Promise<SandboxHandle>
   deleteSnapshot?: (snapshotId: string) => Promise<unknown>
 }
@@ -26,6 +33,7 @@ const PROVIDERS: Record<ProviderId, ProviderEntry> = {
     previewPort: 8080,
     root: SPRITES_ROOT,
     open: () => sprites(env('SPRITES_API_KEY')),
+    awake: (id) => spriteAwake(env('SPRITES_API_KEY'), id),
     restore: async (handle, snapshotId) => {
       await restoreSprite(env('SPRITES_API_KEY'), snapshotId)
       return handle
@@ -33,12 +41,22 @@ const PROVIDERS: Record<ProviderId, ProviderEntry> = {
   },
   e2b: {
     label: 'E2B',
-    hint: '云端微型虚拟机，闲置 10 分钟暂停，软件和内存都保留',
+    hint: '云端微型虚拟机，闲置 2 分钟暂停，软件和内存都保留',
     needs: ['E2B_API_KEY'],
     previewPort: null,
     root: '/home/user/workspace',
     open: () =>
-      e2bSandbox({ apiKey: env('E2B_API_KEY'), timeoutMs: minutes(10), onTimeout: 'pause' }),
+      e2bSandbox({ apiKey: env('E2B_API_KEY'), timeoutMs: E2B_IDLE, onTimeout: 'pause' }),
+    awake: async (id) => {
+      try {
+        return (await E2B.getInfo(id, { apiKey: env('E2B_API_KEY') })).state === 'running'
+      } catch (error) {
+        if (error instanceof SandboxNotFoundError) return false
+        throw error
+      }
+    },
+    // connect 只会延长，不会缩短
+    keepForPreview: (id) => E2B.connect(id, { apiKey: env('E2B_API_KEY'), timeoutMs: E2B_PREVIEW }),
     // E2B 的存档是另开一台新机器，原来那台随后关掉。
     restore: async (handle, snapshotId) => {
       const restored = await PROVIDERS.e2b.open().restoreSnapshot!({ snapshotId })

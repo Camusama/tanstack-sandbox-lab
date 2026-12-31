@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
-import { machineKey, machineQuery } from '../lib/queries'
+import { awakeQuery, machineKey, machineQuery } from '../lib/queries'
 import type { ProviderInfo, Thread } from '../lib/types'
 import {
   createCheckpoint,
@@ -25,6 +25,7 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
   const client = useQueryClient()
   const data = { threadId: thread.id }
   const machine = useQuery(machineQuery(thread.id, thread.provider))
+  const awake = useQuery({ ...awakeQuery(thread.id, thread.provider), enabled: Boolean(machine.data?.sandboxId) })
   const refresh = () =>
     client.invalidateQueries({ queryKey: machineKey(thread.id, thread.provider) })
   const [confirm, setConfirm] = useState<string | null>(null)
@@ -77,7 +78,7 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
       <div className="divide-y divide-line">
       <div className="space-y-3 p-4">
         <p>
-          这条对话在 {provider.label} 现在没有机器。让它跑命令或读写文件时会自动开，也可以现在就开。工作区在 R2 里，开机时挂上。
+          这条对话在 {provider.label} 现在没有机器。让它跑命令时会自动开，也可以现在就开。只聊天、读写文件用不着机器。工作区在 R2 里，开机时挂上。
         </p>
         <Button look="primary" onClick={() => start.mutate()} disabled={busy}>
           {start.isPending ? '正在开机…' : '开一台'}
@@ -94,6 +95,8 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
           <dt className="text-muted">编号</dt>
           <dd className="font-mono text-xs leading-[1.7] break-all">{sandboxId}</dd>
+          <dt className="text-muted">现在</dt>
+          <dd>{awake.data === undefined ? '…' : awake.data ? '醒着' : '睡着，跑命令时才叫醒'}</dd>
           <dt className="text-muted">上次用</dt>
           <dd>{lastUsedAt ? time(lastUsedAt) : '还没用过'}</dd>
         </dl>

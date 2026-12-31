@@ -145,8 +145,8 @@ export type WorkEvent = { at: number } & (
       | { kind: 'restored'; files: number; savedAt: number }
       | { kind: 'deleted' }
     ))
-  /** 在页面上直接改的，没经过机器 */
-  | { kind: 'edited'; path: string }
+  /** 直接改在 R2 里，没经过机器。by 空着是老记录，都是页面改的 */
+  | { kind: 'edited'; path: string; by?: 'page' | 'agent' }
 )
 
 export interface WorkState {
@@ -160,4 +160,45 @@ export interface StoreState {
   /** 桶里的目录，平时是空的 */
   prefix: string
   files: Array<StoreFile>
+}
+
+/** 定时检查比较哪一部分。都空着就比整页的字 */
+export interface WatchPick {
+  /** 接口返回 JSON 时取其中一项，比如 `data.items[0].price` */
+  jsonPath: string
+  /** 只看带这几个字的行 */
+  keyword: string
+}
+export interface WatchInput extends Partial<WatchPick> {
+  title: string
+  url: string
+  minutes: number
+}
+export const WATCH_MINUTES = { min: 5, max: 1440 }
+export const WATCH_LIMIT = 50
+
+export interface WatchChange {
+  id: number
+  /** failing：连着几次都查不成，after 里是原因 */
+  kind: 'changed' | 'failing'
+  at: number
+  before: string
+  after: string
+  seen: boolean
+}
+export interface Watch extends WatchPick {
+  id: string
+  threadId: string
+  title: string
+  url: string
+  minutes: number
+  paused: boolean
+  /** 上次查到的内容，只有开头一段 */
+  value: string
+  checkedAt: number
+  checks: number
+  /** 上一次没查成的原因 */
+  error: string
+  /** 新的在前 */
+  changes: Array<WatchChange>
 }

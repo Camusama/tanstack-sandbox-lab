@@ -5,12 +5,13 @@ import { ArrowUp, Square } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { fenceUrls } from '../lib/markdown'
-import { machineKey, threadsQuery } from '../lib/queries'
+import { machineKey, threadsQuery, watchesQuery } from '../lib/queries'
 import type { SkillProgress, Thread } from '../lib/types'
 import { setApproval } from '../server/functions'
 import { SlashMenu, useSlash } from './SlashMenu'
 import { ToolCard } from './ToolCard'
 import { WorkStatus } from './Work'
+import { WatchAlerts } from './Watches'
 import { Button, ErrorNote } from './ui'
 
 const connection = fetchServerSentEvents('/api/chat', { cancelUrl: '/api/chat/cancel' })
@@ -48,6 +49,7 @@ export function Chat({ thread }: { thread: Thread }) {
       void client.invalidateQueries({ queryKey: threadsQuery.queryKey })
       void client.invalidateQueries({ queryKey: machineKey(thread.id, thread.provider) })
       void client.invalidateQueries({ queryKey: ['files', thread.id] })
+      void client.invalidateQueries({ queryKey: watchesQuery.queryKey })
     }
     wasBusy.current = busy
   }, [busy, client, thread.id, thread.provider])
@@ -209,6 +211,7 @@ function Composer({
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-2 px-4 pt-2 pb-4 sm:px-6">
+      <WatchAlerts threadId={thread.id} disabled={blocked} onAsk={onSend} />
       <WorkStatus thread={thread} />
       <ErrorNote error={approval.error} />
       <form

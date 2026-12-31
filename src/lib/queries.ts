@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { getMachine, getSkillFile, getSkills, getSkillsFolder, getStore, getWork, listFiles, listProviders, listThreads } from '../server/functions'
+import { getMachine, getSkillFile, getSkills, getSkillsFolder, getStore, getWork, isAwake, listFiles, listProviders, listThreads, listWatches } from '../server/functions'
 import type { ProviderId } from './types'
 
 export const threadsQuery = queryOptions({ queryKey: ['threads'], queryFn: () => listThreads() })
@@ -41,12 +41,27 @@ export const machineQuery = (threadId: string, provider: ProviderId) =>
     refetchInterval: 3000,
   })
 
+/** 醒没醒要问服务商，所以问得慢一些。问不会叫醒它 */
+export const awakeQuery = (threadId: string, provider: ProviderId) =>
+  queryOptions({
+    queryKey: [...machineKey(threadId, provider), 'awake'],
+    queryFn: () => isAwake({ data: { threadId } }),
+    refetchInterval: 15_000,
+  })
+
 export const workQuery = (threadId: string) =>
   queryOptions({
     queryKey: ['work', threadId],
     queryFn: () => getWork({ data: { threadId } }),
     refetchInterval: 1500,
   })
+
+/** 所有对话的定时检查，有变化十几秒内能看到 */
+export const watchesQuery = queryOptions({
+  queryKey: ['watches'],
+  queryFn: () => listWatches(),
+  refetchInterval: 10_000,
+})
 
 /** 直接列 R2，和用哪家机器无关 */
 export const filesQuery = (threadId: string, path: string) =>

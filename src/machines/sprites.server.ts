@@ -86,6 +86,18 @@ export function sprites(apiKey: string): SandboxProvider {
   }
 }
 
+/** 只看状态，不会叫醒它 */
+export async function spriteAwake(apiKey: string, name: string): Promise<boolean> {
+  const response = await fetch(`${API}/${encodeURIComponent(name)}`, {
+    headers: { authorization: `Bearer ${apiKey}` },
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (response.status === 404) return false
+  if (!response.ok) throw new Error(`Sprites 查不到机器的情况（${response.status}）`)
+  const { status } = (await response.json()) as { status?: string }
+  return !['suspended', 'cold', 'warm', 'stopped'].includes(status ?? '')
+}
+
 /** 存档号是 `<机器名>#v3`。恢复会重启机器，存档之后的改动都没了。 */
 export async function restoreSprite(apiKey: string, snapshotId: string): Promise<void> {
   const [name, id] = snapshotId.split('#')

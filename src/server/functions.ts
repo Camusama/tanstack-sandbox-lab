@@ -1,7 +1,7 @@
 /** 页面能调的服务端动作（TanStack Start server function）。 */
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { APPROVAL_MODES, PROVIDER_IDS, STORE_FILES } from '../lib/types'
+import { APPROVAL_MODES, PROVIDER_IDS, STORE_FILES, WATCH_MINUTES } from '../lib/types'
 import type { StoreState, WorkState } from '../lib/types'
 import { listSkills, readSkillFile, SKILLS_FOLDER } from '../agent/skills.server'
 import { runCommand } from '../machines/commands.server'
@@ -71,6 +71,7 @@ export const deleteThread = createServerFn({ method: 'POST' })
       throw new Error('这条对话正在回复，先停下再删')
     await lab().machines.destroyAll(data.threadId)
     await lab().work.remove(data.threadId)
+    lab().watches.removeThread(data.threadId)
     lab().threads.remove(data.threadId)
   })
 
@@ -108,6 +109,40 @@ export const checkStore = createServerFn({ method: 'POST' })
     return lab().mounts.prove(await lab().machines.open(data.threadId, provider))
   })
 
+// ---- 定时检查，不碰机器 ----
+
+const watchId = z.object({ id: z.string() })
+
+export const listWatches = createServerFn().handler(() => lab().watches.list())
+
+export const createWatch = createServerFn({ method: 'POST' })
+  .validator(
+    threadId.extend({
+      title: z.string().trim().min(1).max(80),
+      url: z.string().max(2000),
+      minutes: z.number().int().min(WATCH_MINUTES.min).max(WATCH_MINUTES.max),
+      jsonPath: z.string().max(200).optional(),
+      keyword: z.string().max(200).optional(),
+    }),
+  )
+  .handler(({ data: { threadId: id, ...input } }) => lab().watches.create(requireThread(id).id, input))
+
+export const checkWatch = createServerFn({ method: 'POST' })
+  .validator(watchId)
+  .handler(({ data }) => lab().watches.check(data.id))
+
+export const pauseWatch = createServerFn({ method: 'POST' })
+  .validator(watchId.extend({ paused: z.boolean() }))
+  .handler(({ data }) => lab().watches.pause(data.id, data.paused))
+
+export const deleteWatch = createServerFn({ method: 'POST' })
+  .validator(watchId)
+  .handler(({ data }) => lab().watches.remove(data.id))
+
+export const seeWatchChange = createServerFn({ method: 'POST' })
+  .validator(z.object({ changeId: z.number().int() }))
+  .handler(({ data }) => lab().watches.seen(data.changeId))
+
 // ---- 机器 ----
 
 export const switchProvider = createServerFn({ method: 'POST' })
@@ -128,6 +163,14 @@ export const getMachine = createServerFn()
       ...machines.status(data.threadId, provider),
       checkpoints: machines.checkpoints(data.threadId, provider),
     }
+  })
+
+/** 只查状态，不会叫醒机器 */
+export const isAwake = createServerFn()
+  .validator(threadId)
+  .handler(({ data }) => {
+    const { provider } = requireThread(data.threadId)
+    return lab().machines.awake(data.threadId, provider)
   })
 
 export const startMachine = createServerFn({ method: 'POST' })
