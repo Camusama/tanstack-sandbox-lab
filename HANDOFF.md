@@ -45,7 +45,7 @@
 - `pnpm typecheck`、`pnpm test`、`pnpm build` 通过。
 - 主人的人设和记忆已从 `data/store` 搬进 R2，核对一致。本机那份现在没有代码会读，留着当备份，主人说删才删。
 
-- 两种 skill（2026-12-31）：会议纪要全程没开机器；长文摘要在 E2B 里调 DeepSeek 跑出摘要，走的是页面加真模型。
+- 两种 skill（2026-12-30）：会议纪要全程没开机器；长文摘要在 E2B 里调 DeepSeek 跑出摘要，走的是页面加真模型。
   Sprites 也一样跑通了，`pnpm live sprites` 全部通过。
 
 没验证的：
@@ -97,6 +97,9 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 
 - 格式是通用的 [Agent Skills](https://agentskills.io/specification)。目录、`load_skill`、`read_skill_resource` 用官方的
   `@tanstack/ai-skills`，平时只给模型看名字和简介，用到才读全文。这些都在本机服务里，不碰机器。
+- 输入框打「/」列出这条对话现在能用的 skill，选中后消息以 `/名字` 开头，后端在系统提示里要求这一轮先加载它（`skillsFor`）。
+  没配好的（那家没填密钥，或脚本要调大模型但 `pnpm model-key` 没存成功）菜单里没有，模型也看不到，「Skill」标签里写着原因。
+  存没存成功记在 `data/model-key.json`，它只记「存过」，不会发现你后来在那两家手动删了。
 - 官方包不执行脚本，`run_skill_script` 是我们加的：把整个文件夹放到机器的 `/tmp/lab-skills/<名字>-<内容摘要>`，在工作区里跑。
   支持 `.py`、`.sh`、`.js`、`.mjs`。
 - 脚本要调大模型，就在 SKILL.md 的 `metadata` 写 `model: required`（这是本项目的约定，规范里没有），
@@ -119,6 +122,8 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 
 ## 坑
 
+- **Ubuntu 下载源偶尔连上了不回话**，`apt-get` 会一直等。Sprites 新机器要装 fuse3，所以下载限时重试（`INSTALL_FUSE`），
+  最多约两分钟，装不上就报原因。
 - **Sprites 连接器不能按名字前缀放行**：那样项目令牌就不许再建这个前缀的机器（403），所以改用标签。
 - **短期钥匙不能原地续。** 同一把主钥匙签出来的 access key id 都一样，rclone 里的 AWS SDK 会按它缓存签名，
   换了密钥就报 `SignatureDoesNotMatch`，只能重新挂载。

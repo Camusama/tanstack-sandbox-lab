@@ -65,7 +65,12 @@ export interface SkillInfo {
   needsModel: boolean
   /** SKILL.md 原文 */
   content: string
+  /** 用哪家机器时为什么不能用；空 = 能用 */
+  blocked: Record<ProviderId, string>
 }
+
+/** 消息开头的 `/名字`，点名用哪个 skill */
+export const SLASH = /^\/([a-z0-9-]*)(?=\s|$)/
 
 /** 固定存储在 Cloudflare R2。人设和记忆不属于任何机器，机器里只读地挂着。 */
 export const STORE_FILES = ['Personal.md', 'Memory.md'] as const

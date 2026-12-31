@@ -8,6 +8,7 @@ import { fenceUrls } from '../lib/markdown'
 import { machineKey, threadsQuery } from '../lib/queries'
 import type { Thread } from '../lib/types'
 import { setApproval } from '../server/functions'
+import { SlashMenu, useSlash } from './SlashMenu'
 import { ToolCard } from './ToolCard'
 import { WorkStatus } from './Work'
 import { Button, ErrorNote } from './ui'
@@ -180,6 +181,7 @@ function Composer({
   const client = useQueryClient()
   const [text, setText] = useState('')
   const blocked = !ready || busy || waiting
+  const slash = useSlash(thread.provider, text, setText)
   const approval = useMutation({
     mutationFn: () =>
       setApproval({
@@ -198,25 +200,30 @@ function Composer({
       <WorkStatus thread={thread} />
       <ErrorNote error={approval.error} />
       <form
-        className="rounded-lg border border-line bg-panel p-2 focus-within:border-accent"
+        className="relative rounded-lg border border-line bg-panel p-2 focus-within:border-accent"
         onSubmit={(event) => {
           event.preventDefault()
           submit()
         }}
       >
+        <SlashMenu slash={slash} />
         <textarea
+          ref={slash.input}
+          {...slash.aria}
+          onBlur={slash.close}
           aria-label="消息"
           rows={2}
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
-            // 输入法选词时的回车不算发送
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+            // 输入法选词时的按键不归这里管
+            if (event.nativeEvent.isComposing || slash.onKeyDown(event)) return
+            if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault()
               submit()
             }
           }}
-          placeholder={waiting ? '先处理上面等你批准的操作' : '说要做什么，回车发送'}
+          placeholder={waiting ? '先处理上面等你批准的操作' : '说要做什么，回车发送；输入 / 选 skill'}
           className="field-sizing-content max-h-48 w-full resize-none bg-transparent px-2 py-1 outline-none"
         />
         <div className="flex items-center justify-between gap-2">

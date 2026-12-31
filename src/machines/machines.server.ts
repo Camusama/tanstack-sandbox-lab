@@ -50,7 +50,7 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 export function machineService(
   db: DatabaseSync,
   work: WorkStore,
-  mounts: Pick<MachineMounts, 'attach' | 'settle'>,
+  mounts: Pick<MachineMounts, 'attach' | 'everMounted' | 'settle'>,
   openProvider: OpenProvider = (id) => providerEntry(id).open(),
 ) {
   const instances = sqliteInstanceStore(db)
@@ -242,7 +242,7 @@ export function machineService(
       if (!row) return
       const sandboxId = String(row.provider_sandbox_id)
       const handle = await openProvider(provider).resume({ id: sandboxId })
-      if (handle) {
+      if (handle && (await mounts.everMounted(handle))) {
         await mounts.attach(handle, threadId, providerRoot(provider))
         await flush(handle)
       }

@@ -87,7 +87,7 @@ export function SidePanel({
         <TerminalTab thread={thread} />
       </div>
       <div role="tabpanel" className={tab === 'skills' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'}>
-        <SkillsTab />
+        <SkillsTab provider={thread.provider} />
       </div>
     </>
   )

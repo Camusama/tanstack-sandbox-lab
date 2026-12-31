@@ -6,11 +6,14 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { extname, resolve } from 'node:path'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
+import { filter } from '@tanstack/ai-skills'
 import type { SkillSource } from '@tanstack/ai-skills'
 import { skillDirectory } from '@tanstack/ai-skills/node'
+import { PROVIDER_IDS, SLASH } from '../lib/types'
 import type { CommandResult, ProviderId, SkillInfo } from '../lib/types'
 import { quote, runCommand } from '../machines/commands.server'
-import { modelEnv } from '../machines/model-access.server'
+import { hasModelKey, modelEnv } from '../machines/model-access.server'
+import { providerInfo } from '../machines/providers.server'
 
 export const skills = skillDirectory(resolve('skills'))
 
@@ -24,15 +27,42 @@ export async function listSkills(source: SkillSource = skills): Promise<Array<Sk
   return Promise.all(
     found
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map(async ({ name, description, metadata }) => ({
-        name,
-        description,
-        scripts: (await source.listScripts!(name)).map(({ path }) => path),
-        resources: await source.listResources!(name),
-        needsModel: needsModel(metadata),
-        content: await source.load(name),
-      })),
+      .map(async ({ name, description, metadata }) => {
+        const scripts = (await source.listScripts!(name)).map(({ path }) => path)
+        const reason = (provider: ProviderId) => {
+          // 只有说明的不用机器，换哪家都能用
+          if (!scripts.length) return ''
+          const { label, missing } = providerInfo(provider)
+          if (missing) return missing
+          return needsModel(metadata) && !hasModelKey(provider)
+            ? `${label} 那边还没存大模型的钥匙，跑一次 pnpm model-key`
+            : ''
+        }
+        return {
+          name,
+          description,
+          scripts,
+          blocked: Object.fromEntries(PROVIDER_IDS.map((id) => [id, reason(id)])) as SkillInfo['blocked'],
+          resources: await source.listResources!(name),
+          needsModel: needsModel(metadata),
+          content: await source.load(name),
+        }
+      }),
   )
+}
+
+/** 这条对话现在能用哪些，以及用户这条消息点名了哪个 */
+export async function skillsFor(provider: ProviderId, message: string) {
+  const all = await listSkills()
+  const usable = new Set(all.filter((skill) => !skill.blocked[provider]).map(({ name }) => name))
+  const name = SLASH.exec(message)?.[1]
+  const asked = all.find((skill) => skill.name === name)
+  const order = !asked
+    ? []
+    : usable.has(asked.name)
+      ? [`用户这条消息用 /${name} 点名了 skill「${name}」：第一步就用 load_skill 加载它，再照它的说明做；后面的字是要求。没写要处理什么，就先问。`]
+      : [`用户用 /${name} 点名的 skill 现在不能用：${asked.blocked[provider]}。照实告诉用户原因，不要用别的办法代替。`]
+  return { source: filter(skills, (skill) => usable.has(skill.name)), order }
 }
 
 /** 放进机器，返回目录。目录名带内容的摘要：没变就不重复放，改过就是新目录 */

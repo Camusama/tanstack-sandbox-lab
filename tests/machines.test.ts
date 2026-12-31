@@ -18,9 +18,11 @@ let created: number
 let destroyFails: boolean
 let bucket: Bucket
 let attached: Array<string>
+let mounted: boolean
 beforeEach(() => {
   bucket = memoryBucket()
   attached = []
+  mounted = true
   alive = new Set()
   created = 0
   destroyFails = false
@@ -56,6 +58,7 @@ function fake(name: ProviderId): SandboxProvider {
 /** 挂载换成假的，只记给谁挂过 */
 const mounts = {
   attach: async ({ id }: SandboxHandle, threadId: string) => void attached.push(`${id} ${threadId}`),
+  everMounted: async () => mounted,
   settle: async () => 0,
 }
 const service = (db = openDatabase(':memory:'), open = fake) =>
@@ -107,6 +110,16 @@ test('删机器没成功时登记还在，之后能再删', async () => {
   destroyFails = false
   await machines.destroy('t1', 'e2b')
   expect(machines.status('t1', 'e2b').sandboxId).toBeNull()
+  expect(alive.size).toBe(0)
+})
+
+test('从没挂上过 R2 的机器，删的时候不再去挂', async () => {
+  const machines = service()
+  await machines.open('t1', 'sprites')
+  attached = []
+  mounted = false
+  await machines.retire('t1', 'sprites')
+  expect(attached).toEqual([])
   expect(alive.size).toBe(0)
 })
 

@@ -7,6 +7,8 @@
  *
  * 这个文件不读钥匙。沙箱里的 OPENAI_API_KEY 是占位的字，不是钥匙。
  */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { Sandbox as E2B, Secret } from 'e2b'
 import type { ProviderId } from '../lib/types'
@@ -16,6 +18,15 @@ export const MODEL_KEY_NAME = 'tanstack-sandbox-lab-deepseek'
 /** 只有带这个标签的 Sprites 机器才能用连接器 */
 export const MODEL_LABEL = 'tanstack-sandbox-lab-model'
 export const MODEL_HOST = 'api.deepseek.com'
+
+/** `pnpm model-key` 存成功了哪几家。项目令牌没有权限去 Sprites 查连接器，所以记在本机 */
+const record = resolve('data/model-key.json')
+const stored = (): Array<string> => (existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : [])
+export const hasModelKey = (provider: ProviderId) => stored().includes(provider)
+export function rememberModelKey(provider: ProviderId) {
+  mkdirSync(resolve(record, '..'), { recursive: true })
+  writeFileSync(record, JSON.stringify([...new Set([...stored(), provider])]))
+}
 
 const CONNECT: Record<ProviderId, (handle: SandboxHandle) => Promise<string>> = {
   /** 发往 DeepSeek 的 HTTPS 请求离开沙箱时，由 E2B 的代理换上真的 Authorization */

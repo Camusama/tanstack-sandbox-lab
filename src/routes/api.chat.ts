@@ -12,7 +12,7 @@ import { withSkills } from '@tanstack/ai-skills'
 import { reconstructChat, withPersistence } from '@tanstack/ai-persistence'
 import { systemPrompt } from '../agent/prompt.server'
 import { trackRun } from '../agent/runs.server'
-import { skills } from '../agent/skills.server'
+import { skillsFor } from '../agent/skills.server'
 import { machineTools } from '../agent/tools.server'
 import { lab } from '../server/lab.server'
 
@@ -23,15 +23,15 @@ function model() {
   return openaiCompatibleText(LLM_MODEL, { baseURL: LLM_BASE_URL, apiKey: LLM_API_KEY })
 }
 
-/** 用户这次说的第一行，当新对话的标题 */
-function firstLine(messages: ReadonlyArray<unknown>): string {
+/** 用户这次说的话；批准工具后接着跑时没有新的话 */
+function lastWords(messages: ReadonlyArray<unknown>): string {
   const last = messages.at(-1) as { role?: string; content?: unknown; parts?: Array<{ type: string; content?: string }> }
   if (last?.role !== 'user') return ''
   const text =
     typeof last.content === 'string'
       ? last.content
       : (last.parts?.find((part) => part.type === 'text')?.content ?? '')
-  return text.trim().split('\n')[0]!.slice(0, 40)
+  return text.trim()
 }
 
 async function post(request: Request): Promise<Response> {
@@ -41,10 +41,12 @@ async function post(request: Request): Promise<Response> {
   if (!thread) return new Response('这条对话不存在', { status: 404 })
   if (await persistence.stores.runs.findActiveRun!(thread.id))
     return new Response('上一条还在回复', { status: 409 })
-  threads.touch(thread.id, firstLine(params.messages))
+  const words = lastWords(params.messages)
+  threads.touch(thread.id, words.split('\n')[0]!.slice(0, 40))
 
   const run = trackRun(params.runId)
   try {
+    const { source, order } = await skillsFor(thread.provider, words)
     const stream = chat({
       adapter: model(),
       messages: params.messages,
@@ -52,12 +54,12 @@ async function post(request: Request): Promise<Response> {
       runId: params.runId,
       ...(params.parentRunId ? { parentRunId: params.parentRunId } : {}),
       ...(params.resume ? { resume: params.resume } : {}),
-      systemPrompts: [systemPrompt(thread, await store.list())],
+      systemPrompts: [systemPrompt(thread, await store.list()), ...order],
       tools: machineTools(thread, machines, run.controller.signal),
       agentLoopStrategy: maxIterations(40),
       abortController: run.controller,
       middleware: [
-        withSkills(skills),
+        withSkills(source),
         withPersistence(persistence),
         { name: 'forget-run', onFinish: run.done, onAbort: run.done, onError: run.done },
       ],

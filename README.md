@@ -35,6 +35,7 @@ Sprites 和 E2B 看到的是同一份。没有机器时，页面上的「文件�
 ## Skill
 
 `skills/` 下每个文件夹一个，格式是通用的 [Agent Skills](https://agentskills.io/specification)。页面右边「Skill」里能看到。
+输入框打「/」会列出现在能用的，选一个就一定用它；不打斜杠，模型自己判断。
 
 - **只有说明**（`meeting-minutes`）：后端读出来交给模型，不开机器。
 - **带脚本**（`doc-digest`）：整个文件夹放进沙箱执行。脚本自己调 DeepSeek，钥匙不在沙箱里，

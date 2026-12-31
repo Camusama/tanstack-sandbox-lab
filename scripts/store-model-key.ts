@@ -5,13 +5,14 @@
  */
 import { spawnSync } from 'node:child_process'
 import { Secret } from 'e2b'
-import { MODEL_HOST, MODEL_KEY_NAME, MODEL_LABEL } from '../src/machines/model-access.server'
+import { MODEL_HOST, MODEL_KEY_NAME, MODEL_LABEL, rememberModelKey } from '../src/machines/model-access.server'
 
 const key = process.env.DEEPSEEK_API_KEY?.trim()
 if (!key) throw new Error('.env 里没有 DEEPSEEK_API_KEY')
 
 if (await Secret.exists(MODEL_KEY_NAME)) await Secret.update(MODEL_KEY_NAME, key)
 else await Secret.create(MODEL_KEY_NAME, key)
+rememberModelKey('e2b')
 console.log('E2B ✓')
 
 /** 同名的会原地更新，编号不变。内容走标准输入，不出现在进程参数里 */
@@ -31,4 +32,5 @@ args.push('/v1/oauth/connections/custom_api', '-X', 'POST', '-H', 'content-type:
 const saved = spawnSync('fly', args, { input: JSON.stringify(connector), encoding: 'utf8' })
 if (saved.status !== 0)
   throw new Error(`Sprites 没存进去：${(saved.stdout + saved.stderr).replaceAll(key, '***').slice(0, 500)}`)
+rememberModelKey('sprites')
 console.log('Sprites ✓')
