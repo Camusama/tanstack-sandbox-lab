@@ -3,17 +3,80 @@ import { useQuery } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
 import { storeQuery } from '../lib/queries'
 import { STORE_MOUNT, STORE_PREFIX, WORKSPACE } from '../lib/types'
+import type { StoreState } from '../lib/types'
 import { Button } from './ui'
 
-const Path = ({ children }: { children: React.ReactNode }) => (
-  <code className="font-mono text-xs break-all">{children}</code>
+/**
+ * 弹窗里的代码：从下面两个文件里摘出来，去掉了出错处理，参数填成实际的值。改了那边要一起改这里。
+ *   src/store/r2.server.ts、src/machines/mounts.server.ts
+ */
+function snippets({ bucket, prefix }: StoreState) {
+  const profile = `${prefix}${STORE_PREFIX}`
+  const files = `${prefix}work/<对话>/files/`
+  return {
+    api: `const s3 = new AwsClient({ accessKeyId, secretAccessKey, service: 's3', region: 'auto' })
+const base = 'https://<账号>.r2.cloudflarestorage.com/${bucket}'
+
+// 查
+s3.fetch(\`\${base}/${profile}Memory.md\`)
+s3.fetch(\`\${base}?list-type=2&prefix=${files}\`)
+// 增、改：带上读到的 etag，别处改过就返回 412，不会盖掉
+s3.fetch(\`\${base}/${profile}Memory.md\`, { method: 'PUT', body, headers: { 'if-match': etag } })
+// 删
+s3.fetch(\`\${base}?delete=\`, { method: 'POST', body: '<Delete>…</Delete>' })`,
+
+    key: `// 用主钥匙在后端签，主钥匙不进机器
+const store = shortKey(config, { prefix: '${STORE_PREFIX}', write: false, seconds: 86400 })
+const work = shortKey(config, { prefix: 'work/<对话>/files/', write: true, seconds: 86400 })`,
+
+    conf: `// handle 是 E2B 或 Sprites 的机器，两家同一套接口。work.conf 同理
+await handle.fs.write('store.conf', \`
+[r2]
+type = s3
+provider = Cloudflare
+endpoint = https://<账号>.r2.cloudflarestorage.com
+access_key_id = \${store.accessKeyId}
+secret_access_key = \${store.secretAccessKey}
+session_token = \${store.sessionToken}
+\`)`,
+
+    mount: `await handle.process.exec(\`sudo sh -c '
+  rclone mount r2:${bucket}/${profile} ${STORE_MOUNT} \\
+    --config store.conf --read-only --daemon
+
+  rclone mount r2:${bucket}/${files} ${WORKSPACE} \\
+    --config work.conf --vfs-cache-mode full --vfs-write-back 1s --daemon
+'\`)
+
+// 之后机器里就是普通文件，rclone 在背后换成 S3 请求
+// cat ${STORE_MOUNT}/Memory.md      →  GET ${profile}Memory.md
+// echo hi > ${WORKSPACE}/a.txt  →  PUT ${files}a.txt`,
+  }
+}
+
+const Code = ({ children }: { children: string }) => (
+  <pre
+    tabIndex={0}
+    className="overflow-x-auto rounded-md border border-line bg-raised p-3 font-mono text-xs leading-relaxed"
+  >
+    {children.split('\n').map((line, index) => (
+      <span key={index} className={line.startsWith('//') ? 'text-muted' : undefined}>
+        {line}
+        {'\n'}
+      </span>
+    ))}
+  </pre>
 )
 
-/** 信息图标：固定存储在哪、怎么接到机器上、有什么用、什么会丢 */
+const Source = ({ children }: { children: string }) => (
+  <code className="font-mono text-xs font-normal text-muted">{children}</code>
+)
+
+/** 信息图标：固定存储在哪，代码怎么读写它、怎么把它挂到机器上 */
 export function StoreInfo() {
   const id = useId()
   const store = useQuery(storeQuery).data
-  const root = store ? `${store.bucket}/${store.prefix}` : ''
+  const code = store && snippets(store)
   return (
     <>
       <button
@@ -28,7 +91,7 @@ export function StoreInfo() {
       <div
         id={id}
         popover="auto"
-        className="m-auto max-h-[calc(100dvh-24px)] w-[min(560px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-line bg-panel p-5 text-[13px] text-ink shadow-lg backdrop:bg-black/40"
+        className="m-auto max-h-[calc(100dvh-24px)] w-[min(800px,calc(100vw-24px))] overflow-y-auto rounded-lg border border-line bg-panel p-5 text-[13px] text-ink shadow-lg backdrop:bg-black/40"
       >
         <div className="space-y-4">
           <h2 className="text-lg font-semibold">固定存储</h2>
@@ -48,44 +111,27 @@ export function StoreInfo() {
               )}
             </p>
           </section>
-          <section className="space-y-2">
-            <h3 className="font-medium">怎么挂到机器上</h3>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2">
-              <dt>人设、记忆</dt>
-              <dd>
-                <Path>
-                  {root}
-                  {STORE_PREFIX}
-                </Path>{' '}
-                挂在 <Path>{STORE_MOUNT}</Path>，只读
-              </dd>
-              <dt>工作文件</dt>
-              <dd>
-                <Path>{root}work/对话编号/files/</Path> 挂在 <Path>{WORKSPACE}</Path>，能读能写
-              </dd>
-            </dl>
-            <p className="text-muted">
-              两块都是真的网络盘（rclone 走 S3 接口）。机器只拿到两把 24
-              小时的短期钥匙，各管自己那个目录，人设和记忆那把没有写的权限。
-            </p>
-          </section>
-          <section className="space-y-1">
-            <h3 className="font-medium">有什么用</h3>
-            <ul className="list-disc space-y-1 pl-5">
-              <li>人设和记忆所有对话共用，换哪台机器都一样。</li>
-              <li>机器断了，做到一半的文件还在。新机器挂上同一个目录，任务接着做。</li>
-              <li>Sprites 和 E2B 之间换来换去，看到的是同一份文件。</li>
-              <li>没有机器也能在「文件」里看和改。</li>
-            </ul>
-          </section>
-          <section className="space-y-1">
-            <h3 className="font-medium">什么会丢</h3>
-            <ul className="list-disc space-y-1 pl-5">
-              <li>断之前几秒内写的文件。一下写很多时，排队没传完的也会丢。</li>
-              <li>还开着没关的文件，比如程序一直在写的日志，关上之后才会传。</li>
-              <li>装过的软件、起着的服务、{WORKSPACE} 以外的文件。</li>
-            </ul>
-          </section>
+          {code && (
+            <>
+              <section className="space-y-2">
+                <h3 className="font-medium">
+                  后端用 S3 API 增删改查 <Source>src/store/r2.server.ts</Source>
+                </h3>
+                <Code>{code.api}</Code>
+              </section>
+              <section className="space-y-2">
+                <h3 className="font-medium">
+                  用 rclone 挂到 E2B、Sprites <Source>src/machines/mounts.server.ts</Source>
+                </h3>
+                <p>1. 签两把 24 小时的短期钥匙，各管一个目录</p>
+                <Code>{code.key}</Code>
+                <p>2. 用沙箱 SDK 把 rclone 配置写进机器</p>
+                <Code>{code.conf}</Code>
+                <p>3. 用沙箱 SDK 在机器里执行挂载</p>
+                <Code>{code.mount}</Code>
+              </section>
+            </>
+          )}
           <Button popoverTarget={id} popoverTargetAction="hide">
             知道了
           </Button>
