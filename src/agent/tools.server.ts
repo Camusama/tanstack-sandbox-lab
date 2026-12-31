@@ -6,6 +6,7 @@ import { toolDefinition } from '@tanstack/ai'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { createResourceTool } from '@tanstack/ai-skills'
 import { z } from 'zod'
+import { runDrill } from '../drills/drill.server'
 import { WATCH_MINUTES } from '../lib/types'
 import type { Thread } from '../lib/types'
 import { clip, MAX_TIMEOUT_S, runCommand, startService } from '../machines/commands.server'
@@ -13,6 +14,7 @@ import { describeRecovery, MachineLost, workspaceFiles } from '../machines/machi
 import type { machineService } from '../machines/machines.server'
 import { workspacePath } from '../machines/paths'
 import { providerRoot } from '../machines/providers.server'
+import type { MachineMounts } from '../machines/mounts.server'
 import type { WorkStore } from '../store/work-store.server'
 import type { WatchService } from '../watches/watches.server'
 import { runSkillScript, skills } from './skills.server'
@@ -22,6 +24,7 @@ export function machineTools(
   machines: ReturnType<typeof machineService>,
   work: WorkStore,
   watches: Pick<WatchService, 'create' | 'list' | 'remove'>,
+  mounts: MachineMounts,
   signal: AbortSignal,
 ) {
   const { provider } = thread
@@ -179,6 +182,21 @@ export function machineTools(
           },
         ),
       ),
+    ),
+
+    toolDefinition({
+      name: 'run_drill',
+      description:
+        '跑一个「两家同场对比」的 skill：在 Sprites 和 E2B 上各开一台临时机器，同时做一样的事，当场弄断，返回一张对比表。跑完临时机器自动删，不碰这条对话的机器。先 load_skill 看说明，说明里写了用它才用',
+      inputSchema: z.object({ skill: z.string().describe('skill 的名字') }),
+      needsApproval,
+    }).server(async ({ skill }, context) =>
+      runDrill(skill, {
+        mounts,
+        work,
+        signal,
+        onRows: (rows) => context?.emitCustomEvent('drill-rows', { rows }),
+      }),
     ),
 
     toolDefinition({

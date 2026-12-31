@@ -1,5 +1,5 @@
 /** 前后端共用的形状。这里不放任何服务器代码。 */
-export const PROVIDER_IDS = ['sprites', 'e2b'] as const
+export const PROVIDER_IDS = ['e2b', 'sprites'] as const
 export type ProviderId = (typeof PROVIDER_IDS)[number]
 
 /** ask：改动和命令先问；auto：直接做 */
@@ -82,6 +82,17 @@ export interface SkillProgress {
     log?: Array<{ text: string; state: 'info' | 'ok' | 'bad' }>
   }>
   line?: string
+}
+
+/** 两家同场对比里的一格 */
+export interface DrillCell {
+  /** ok 扛住了；warn 能用但有代价；bad 没扛住；info 只是交代发生了什么 */
+  state: 'waiting' | 'running' | 'ok' | 'warn' | 'bad' | 'info'
+  text: string
+}
+export interface DrillRow {
+  title: string
+  cells: Record<ProviderId, DrillCell>
 }
 
 /** 消息开头的 `/名字`，点名用哪个 skill */

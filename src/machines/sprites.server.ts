@@ -86,6 +86,23 @@ export function sprites(apiKey: string): SandboxProvider {
   }
 }
 
+/** 官方包没有的接口（服务、定时、配置）直接调。path 接在 /v1/sprites 后面 */
+export async function spriteApi(apiKey: string, method: string, path: string, body?: object): Promise<unknown> {
+  const response = await fetch(API + path, {
+    method,
+    headers: {
+      authorization: `Bearer ${apiKey}`,
+      'content-type': 'application/json',
+      'sprites-api-version': '2026-12-01',
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(60_000),
+  })
+  const text = await response.text()
+  if (!response.ok) throw new Error(`Sprites 没答应（${response.status}）：${text.slice(0, 200)}`)
+  return JSON.parse(text)
+}
+
 /** 只看状态，不会叫醒它 */
 export async function spriteAwake(apiKey: string, name: string): Promise<boolean> {
   const response = await fetch(`${API}/${encodeURIComponent(name)}`, {

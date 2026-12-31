@@ -38,7 +38,7 @@ export function SidePanel({
   return (
     <>
       <div className="space-y-2 p-3">
-        <div role="radiogroup" aria-label="用哪家的机器" className="grid grid-cols-3 gap-1.5">
+        <div role="radiogroup" aria-label="用哪家的机器" className="grid grid-cols-2 gap-1.5">
           {providers.map((item) => {
             const active = item.id === thread.provider
             return (

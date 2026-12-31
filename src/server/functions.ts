@@ -48,7 +48,7 @@ export const createThread = createServerFn({ method: 'POST' })
   .validator(z.object({ provider: z.enum(PROVIDER_IDS).optional() }))
   .handler(({ data }) => {
     const ready = PROVIDER_IDS.find((id) => !providerInfo(id).missing)
-    return lab().threads.create(data.provider ?? ready ?? 'sprites')
+    return lab().threads.create(data.provider ?? ready ?? 'e2b')
   })
 
 export const renameThread = createServerFn({ method: 'POST' })

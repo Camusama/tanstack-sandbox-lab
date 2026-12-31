@@ -25,6 +25,9 @@ const RUNNERS: Record<string, string> = { '.py': 'python3', '.sh': 'bash', '.js'
 /** SKILL.md 的 metadata 里写了 model: required，脚本才能调大模型 */
 const needsModel = (metadata?: Record<string, string>) => metadata?.model === 'required'
 
+/** 写了 machines: both 的在两家同时跑，缺一家就用不了 */
+const needsBoth = (metadata?: Record<string, string>) => metadata?.machines === 'both'
+
 export async function listSkills(source: SkillSource = skills): Promise<Array<SkillInfo>> {
   const found = await source.list()
   return Promise.all(
@@ -37,6 +40,8 @@ export async function listSkills(source: SkillSource = skills): Promise<Array<Sk
           if (!scripts.length) return ''
           const { label, missing } = providerInfo(provider)
           if (missing) return missing
+          const lacking = needsBoth(metadata) && PROVIDER_IDS.map(providerInfo).find((info) => info.missing)
+          if (lacking) return `要两家都能用。${lacking.label}：${lacking.missing}`
           return needsModel(metadata) && !hasModelKey(provider)
             ? `${label} 那边还没存大模型的钥匙，跑一次 pnpm model-key`
             : ''
@@ -71,7 +76,7 @@ export async function skillsFor(provider: ProviderId, message: string) {
   const order = !asked
     ? []
     : usable.has(asked.name)
-      ? [`用户这条消息用 /${name} 点名了 skill「${name}」：第一步就用 load_skill 加载它，再照它的说明做；后面的字是要求。没写要处理什么，就先问。`]
+      ? [`用户这条消息用 /${name} 点名了 skill「${name}」：第一步就用 load_skill 加载它，再照它的说明做；后面的字是要求。说明里要用户给内容而用户没写，才先问。`]
       : [`用户用 /${name} 点名的 skill 现在不能用：${asked.blocked[provider]}。照实告诉用户原因，不要用别的办法代替。`]
   return { source: filter(skills, (skill) => usable.has(skill.name)), order }
 }

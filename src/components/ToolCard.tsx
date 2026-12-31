@@ -1,6 +1,7 @@
 import type { ChatInterrupt } from '@tanstack/ai-client'
 import type { UIMessage } from '@tanstack/ai-react'
-import type { SkillProgress } from '../lib/types'
+import type { DrillRow, SkillProgress } from '../lib/types'
+import { DrillTable } from './DrillTable'
 import { Button } from './ui'
 
 type Part = UIMessage['parts'][number]
@@ -12,6 +13,7 @@ const NAMES: Record<string, string> = {
   write_file: '写文件',
   edit_file: '改文件',
   run_command: '跑命令',
+  run_drill: '两家同场对比',
   start_service: '起服务',
   load_skill: '用 skill',
   read_skill_resource: '读 skill 附件',
@@ -158,12 +160,15 @@ export function ToolCard({
   result,
   interrupt,
   progress,
+  rows,
   busy,
 }: {
   call: ToolCall
   result: Part | undefined
   interrupt: ChatInterrupt | undefined
   progress: SkillProgress | undefined
+  /** 同场对比跑着时的表格 */
+  rows: Array<DrillRow> | undefined
   busy: boolean
 }) {
   const input = call.input ?? parse(call.arguments)
@@ -194,6 +199,7 @@ export function ToolCard({
               ? '进行中'
               : '没做完'
   const link = field(output, 'url')
+  const table = call.name === 'run_drill' ? ((output as { rows?: Array<DrillRow> } | undefined)?.rows ?? rows) : undefined
   const tone = pending || interrupted || replaced
     ? 'text-warn'
     : failed || (exitCode && exitCode !== '0')
@@ -243,7 +249,7 @@ export function ToolCard({
             </div>
           )}
           {failed && <Pre>{outcome?.error ?? (field(output, 'error') || String(output ?? ''))}</Pre>}
-          {done && !failed && !denied && (
+          {done && !failed && !denied && !table && (
             <div>
               <p className="text-xs text-muted">结果</p>
               <Output value={output} />
@@ -251,6 +257,7 @@ export function ToolCard({
           )}
         </div>
       </details>
+      {table && <DrillTable rows={table} />}
       {progress && <Progress value={progress} done={done || !busy} />}
       {/^http:/.test(link) && (
         <a href={link} target="_blank" rel="noreferrer" className="block px-3 pb-2 break-all text-accent underline">
