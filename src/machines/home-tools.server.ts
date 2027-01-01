@@ -5,9 +5,9 @@
  * npm 的全局包已经指到 ~/.local，Claude Code 官方安装脚本本来就装在 ~/.local。
  */
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
+import { exec, quote } from '../lib/shell.server'
 import { HOME_DIR } from '../lib/types'
 import type { HomeTool } from '../lib/types'
-import { quote } from './commands.server'
 
 const PIXI = {
   url: 'https://github.com/prefix-dev/pixi/releases/download/v0.87.0/pixi-x86_64-unknown-linux-musl.tar.gz',
@@ -56,8 +56,5 @@ if os.path.isdir('bin'):
 print(json.dumps(list(found.values())))
 `
 
-export async function listTools(handle: SandboxHandle): Promise<Array<HomeTool>> {
-  const { exitCode, stdout, stderr } = await handle.process.exec(`timeout 60 python3 -c ${quote(LIST)}`, { cwd: '/' })
-  if (exitCode !== 0) throw new Error(stderr.trim().slice(-300) || `退出码 ${exitCode}`)
-  return JSON.parse(stdout) as Array<HomeTool>
-}
+export const listTools = async (handle: SandboxHandle): Promise<Array<HomeTool>> =>
+  JSON.parse(await exec(handle, `timeout 60 python3 -c ${quote(LIST)}`))

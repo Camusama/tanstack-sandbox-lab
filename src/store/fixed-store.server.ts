@@ -2,7 +2,7 @@
  * 固定存储：Personal.md 和 Memory.md 的唯一正本，在 R2 的 profile/ 下。
  *
  * 只有页面能改（server/functions.ts 的 saveStoreFile），用的是只留在这个服务里的主钥匙。
- * 机器把 profile/ 只读地挂在 /store，手里的钥匙也只有读的权限，见 machines/mounts.server.ts。
+ * 机器把 profile/ 只读地挂在 /store，手里的钥匙也只有读的权限，见 mounts/machine-mounts.server.ts。
  * 任务做出来的文件是另一块，在 work-store.server.ts。
  */
 import { createHash } from 'node:crypto'

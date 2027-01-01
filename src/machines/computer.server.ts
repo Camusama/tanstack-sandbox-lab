@@ -9,14 +9,14 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import type { DiskClient } from '../disks/disk'
+import { exec, quote } from '../lib/shell.server'
 import { COMPUTER_IDLE_HOURS, HOME_DIR, PROVIDER_IDS } from '../lib/types'
 import type { HomeTool, ProviderId, WorkSave, WorkState } from '../lib/types'
 import type { WorkStore } from '../store/work-store.server'
-import { quote } from './commands.server'
 import { listTools, PREPARE_TOOLS } from './home-tools.server'
 import { machineService } from './machines.server'
-import type { MachineMounts } from './mounts.server'
-import { providerEntry } from './providers.server'
+import type { MachineMounts } from '../mounts/machine-mounts.server'
+import { providerEntry } from '../providers/providers.server'
 
 /** 机器登记和记录里，用它代替对话的编号。两个家目录各一台：E2B 和 Sprites 共用一个，Archil 的在它自己的盘上 */
 export const COMPUTER = 'computer'
@@ -61,10 +61,9 @@ export function computerService(
       return (found ?? (await disks.disks.create({ name: disk }))).id
     })())
 
-  const latest = async (): Promise<WorkSave | null> => {
-    // 一直在盘上，只分是不是新的，不去数有多少文件
-    return (await disks.disks.get(await diskId())).used ? { at: Date.now(), count: 0, size: 0, files: [] } : null
-  }
+  // 一直在盘上，只分是不是新的，不去数有多少文件
+  const latest = async (): Promise<WorkSave | null> =>
+    (await disks.disks.get(await diskId())).used ? { at: Date.now(), count: 0, size: 0, files: [] } : null
 
   /** 写一大堆东西时别睡过去：E2B 从最后一次连接算起 2 分钟就暂停，不管里面在干什么 */
   const keepingAwake = async <T>(handle: SandboxHandle, task: () => Promise<T>): Promise<T> => {
@@ -143,8 +142,7 @@ export function computerService(
         await mount(handle)
         if (ready.has(handle.id)) return
         // Archil 免费档连不上 conda 的软件源，放了也用不了；临时的盘上不装软件
-        const result = await handle.process.exec(settleIn(disk === DISK_NAME && handle.provider !== 'archil'), { cwd: '/' })
-        if (result.exitCode !== 0) throw new Error(`家目录没准备好：${result.stderr.trim().slice(-300)}`)
+        await exec(handle, settleIn(disk === DISK_NAME && handle.provider !== 'archil'))
         ready.add(handle.id)
       },
       async settle(handle) {

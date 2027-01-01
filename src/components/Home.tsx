@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowDownUp, HardDrive, Server } from 'lucide-react'
 import { storeQuery, workQuery } from '../lib/queries'
 import { COMPUTER_IDLE_HOURS, HOME_DIR } from '../lib/types'
-import type { ProviderInfo, Thread } from '../lib/types'
+import type { ProviderInfo, Thread, TrialMount } from '../lib/types'
 import { interruptMachine } from '../server/functions'
 import { Code, InfoButton, Source } from './InfoButton'
 import { Button, ErrorNote } from './ui'
@@ -43,6 +43,14 @@ mount --bind volume/home ${HOME_DIR}
 等快照用到的块都传到 R2          // 少了这一步，断机时文件会坏
 把快照传成 checkpoints/<世代>/<编号>.db.gz`
 
+/** 四种放 ~ 的地方，各用一句话说：在哪、什么时候算存好 */
+const HOMES: Record<TrialMount | 'archil', { where: string; kept: string }> = {
+  juicefs: { where: 'JuiceFS 挂的 R2，盘', kept: '一直挂着，写进去几秒就存好；换机器时挂上同一块' },
+  s3fs: { where: 's3fs 挂的 R2，盘', kept: '一直挂着，文件写完关上时就存好；换机器时挂上同一块' },
+  archil: { where: 'Archil 的盘', kept: '一直挂着，写进去约一秒就存好；换机器时挂上同一块' },
+  own: { where: '机器自己的盘', kept: '睡着再醒都在；机器没了就没了' },
+}
+
 /** 包名和大家叫的名字不一样的 */
 const TOOL_NAMES: Record<string, string> = { openjdk: 'Java', git: 'Git', claude: 'Claude Code', '@anthropic-ai/claude-code': 'Claude Code' }
 
@@ -60,7 +68,7 @@ function DiskInfo({ disk, archil }: { disk: string | undefined; archil: boolean 
         </section>
         <section className="space-y-2">
           <h3 className="font-medium">
-            后端怎么挂 <Source>src/machines/archil.server.ts</Source>
+            后端怎么挂 <Source>src/providers/archil.server.ts</Source>
           </h3>
           <Code>{ARCHIL}</Code>
         </section>
@@ -112,6 +120,8 @@ export function HomeSection({
 }) {
   const work = useQuery(workQuery(thread.id)).data
   const archil = thread.provider === 'archil'
+  const own = thread.mount === 'own'
+  const home = HOMES[thread.mount ?? (archil ? 'archil' : 'juicefs')]
   const [asking, setAsking] = useState(false)
   const cut = useMutation({
     mutationFn: async (id: string) => {
@@ -137,22 +147,18 @@ export function HomeSection({
               <code className="font-mono">{HOME_DIR}</code>，{thread.mount ? '这条对话自己的，不碰你平时那个' : '这是你的，不属于哪条对话或哪台机器'}
             </p>
             <p className="text-xs text-muted">
-              {thread.mount === 'own' ? '机器自己的盘' : `${archil ? 'Archil 的盘' : `${thread.mount === 's3fs' ? 's3fs' : 'JuiceFS'} 挂的 R2，盘`} ${work?.disk ?? ''}`}
+              {home.where} {!own && work?.disk}
             </p>
           </div>
         </div>
         <p className="flex items-center gap-2.5 px-3 text-xs text-muted">
           <ArrowDownUp size={14} aria-hidden className="shrink-0" />
-          <span>
-            {thread.mount === 'own'
-              ? '睡着再醒都在；机器没了就没了'
-              : `一直挂着，${thread.mount === 's3fs' ? '文件写完关上时就存好' : `写进去${archil ? '约一秒' : '几秒'}就存好`}；换机器时挂上同一块`}
-          </span>
+          <span>{home.kept}</span>
         </p>
         <div className="flex items-start gap-2.5 rounded-md border border-line px-3 py-2">
           <Server size={16} aria-hidden className="mt-0.5 shrink-0 text-muted" />
           <div className="min-w-0">
-            <p>{provider.label} 机器{thread.mount === 'own' ? '' : '，随时可换'}</p>
+            <p>{provider.label} 机器{own ? '' : '，随时可换'}</p>
             <p className={`text-xs break-all ${gone ? 'text-warn' : 'text-muted'}`}>
               {gone ? '断了，下次用时换一台' : sandboxId ? `正在用 ${sandboxId}` : '没有机器'}
             </p>
@@ -173,7 +179,7 @@ export function HomeSection({
           <p className="mt-1">还没有。跟它说「帮我装 Java」就行。</p>
         )}
       </div>}
-      {thread.mount !== 'own' && (
+      {!own && (
         <p className="text-xs text-muted">
           睡着 {COMPUTER_IDLE_HOURS} 小时没人用，就扔掉机器，家目录还在盘上。
         </p>
@@ -185,7 +191,7 @@ export function HomeSection({
           </Button>
         ) : asking ? (
           <div className="space-y-2 text-[13px]">
-            <p>立刻关掉这台机器，不存。{thread.mount === 'own' ? '~ 在它自己的盘上，会跟着没了。' : '最后几秒写的可能会没有。'}{!thread.mount && '共用它的对话都会断一下。'}</p>
+            <p>立刻关掉这台机器，不存。{own ? '~ 在它自己的盘上，会跟着没了。' : '最后几秒写的可能会没有。'}{!thread.mount && '共用它的对话都会断一下。'}</p>
             <div className="flex gap-2">
               <Button look="danger" onClick={() => cut.mutate(sandboxId)} disabled={cut.isPending}>
                 {cut.isPending ? '正在断开…' : '断开'}

@@ -3,14 +3,14 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { ArrowDownUp, Cloud, Server } from 'lucide-react'
 import { storeQuery, workQuery } from '../lib/queries'
+import { clock } from '../lib/time'
 import { STORE_MOUNT, WORKSPACE } from '../lib/types'
 import type { ProviderInfo, Thread, WorkEvent } from '../lib/types'
 import { checkStore, interruptMachine } from '../server/functions'
 import { StoreInfo } from './StoreInfo'
 import { Button, ErrorNote } from './ui'
 
-export const clock = (at: number) => new Date(at).toLocaleTimeString('zh-CN', { hour12: false })
-export const size = (bytes: number) =>
+const size = (bytes: number) =>
   bytes < 1024
     ? `${bytes} 字节`
     : bytes < 1024 * 1024

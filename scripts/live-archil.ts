@@ -5,10 +5,10 @@
  */
 import { randomUUID } from 'node:crypto'
 import { archilClient, archilDisks } from '../src/disks/archil-disk.server'
-import { archil, archilAwake, archilStore } from '../src/machines/archil.server'
+import { archil, archilAwake, archilStore } from '../src/providers/archil.server'
 import { runCommand } from '../src/machines/commands.server'
 import { ARCHIL_COMPUTER, computerService } from '../src/machines/computer.server'
-import { archilConfig } from '../src/machines/providers.server'
+import { archilConfig } from '../src/providers/providers.server'
 import { openDatabase } from '../src/store/db.server'
 import { fixedStore } from '../src/store/fixed-store.server'
 import { workStore } from '../src/store/work-store.server'

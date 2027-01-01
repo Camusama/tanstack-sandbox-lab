@@ -10,8 +10,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import { asText, inOrder } from '../lib/files'
 import { WORK_SHOWN, WORKSPACE } from '../lib/types'
 import type { FileEntry, ProviderId, WorkEvent, WorkSave } from '../lib/types'
-import { workspacePath } from '../machines/paths'
-import { inBatches } from './r2.server'
+import { workspacePath } from '../lib/paths'
+import { inBatches, removeAll } from './r2.server'
 import type { Bucket, Listed, StoredObject } from './r2.server'
 
 const KEEP_EVENTS = 100
@@ -191,11 +191,11 @@ export function workStore(db: DatabaseSync, bucket: Bucket) {
       await look(threadId)
     },
     async dropCopy(threadId: string, id: string) {
-      await bucket.remove((await bucket.list(copyOf(threadId, id))).map(({ name }) => name))
+      await removeAll(bucket, copyOf(threadId, id))
     },
 
     async remove(threadId: string) {
-      await bucket.remove((await bucket.list(workPrefix(threadId))).map(({ name }) => name))
+      await removeAll(bucket, workPrefix(threadId))
       db.prepare('DELETE FROM work_events WHERE thread_id = ?').run(threadId)
       seen.delete(threadId)
     },

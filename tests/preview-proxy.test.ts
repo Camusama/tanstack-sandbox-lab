@@ -1,7 +1,7 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { localPreview } from '../src/machines/preview-proxy.server'
+import { localPreview } from '../src/providers/preview-proxy.server'
 
 const upstream = http.createServer((request, response) =>
   response.end(JSON.stringify({ url: request.url, auth: request.headers.authorization })),

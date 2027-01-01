@@ -1,5 +1,5 @@
 /** 用 rclone 挂 R2。普通对话用的就是它 */
-import { quote } from './commands.server'
+import { quote } from '../lib/shell.server'
 import { INSTALL_FUSE, LAB, r2Key } from './mount-tool.server'
 import type { MountTool } from './mount-tool.server'
 import { r2Endpoint } from '../store/r2.server'
@@ -24,7 +24,7 @@ export const rclone: MountTool = {
     'fi',
     ...INSTALL_FUSE,
   ],
-  files: {},
+  files: () => ({}),
   needsMarker: false,
 
   settings(config, disk) {

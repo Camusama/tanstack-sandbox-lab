@@ -4,6 +4,8 @@ export type ProviderId = (typeof PROVIDER_IDS)[number]
 /** 文件在 R2 里的两家，能互相换。Archil 的文件在它自己的盘上 */
 export const R2_PROVIDERS = ['e2b', 'sprites'] as const satisfies ReadonlyArray<ProviderId>
 
+// ---- 对话 ----
+
 /** ask：改动和命令先问；auto：直接做 */
 export const APPROVAL_MODES = ['ask', 'auto'] as const
 export type ApprovalMode = (typeof APPROVAL_MODES)[number]
@@ -26,6 +28,8 @@ export interface Thread {
   createdAt: number
   updatedAt: number
 }
+
+// ---- 机器 ----
 
 export interface ProviderInfo {
   id: ProviderId
@@ -72,6 +76,11 @@ export const HOME_DIR = '/home/me'
 /** 电脑睡了这么久没人用，就存好、把机器扔掉，下次用再开一台 */
 export const COMPUTER_IDLE_HOURS = 4
 
+// ---- Skill ----
+
+/** 消息开头的 `/名字`，点名用哪个 skill */
+export const SLASH = /^\/([a-z0-9-]*)(?=\s|$)/
+
 export interface SkillInfo {
   name: string
   description: string
@@ -108,6 +117,8 @@ export interface SkillProgress {
   line?: string
 }
 
+// ---- 对比和运行细节 ----
+
 /** 挂载程序真的发给 R2 的请求 */
 export interface Traffic {
   calls: Array<{ method: string; count: number; ms: number }>
@@ -142,6 +153,8 @@ export interface DrillRow {
   traffic?: Traffic
 }
 
+// ---- 新对话里的选择 ----
+
 /** 对比建好两条对话后，各自发的第一句话：两家不同就比机器，同一家就比 ~ 的挂法 */
 export const COMPARE = { providers: '/personal-assistant', mounts: '/posix-check' }
 export const MOUNT_LABELS: Record<TrialMount, string> = { s3fs: 's3fs', juicefs: 'JuiceFS', own: '自带的盘' }
@@ -155,8 +168,7 @@ export interface Side {
 /** 每家能选的 ~，第一个是默认 */
 export const HOMES: Record<ProviderId, ReadonlyArray<TrialMount>> = { e2b: ['juicefs', 's3fs'], sprites: ['own', 'juicefs'], archil: [] }
 
-/** 消息开头的 `/名字`，点名用哪个 skill */
-export const SLASH = /^\/([a-z0-9-]*)(?=\s|$)/
+// ---- 固定存储 ----
 
 /** 固定存储在 Cloudflare R2。人设和记忆不属于任何机器，机器里只读地挂着。 */
 export const STORE_FILES = ['Personal.md', 'Memory.md'] as const
@@ -190,6 +202,15 @@ export interface StoreProof {
   /** 绕开挂载，拿机器里的钥匙直接写 R2 */
   direct: { writable: boolean; refusal: string }
 }
+
+export interface StoreState {
+  bucket: string
+  /** 桶里的目录，平时是空的 */
+  prefix: string
+  files: Array<StoreFile>
+}
+
+// ---- 工作文件和家目录 ----
 
 /** 命令跑着的时候，每隔几秒看一眼 R2 里多了什么 */
 export const WORK_LOOK_SECONDS = 5
@@ -239,12 +260,7 @@ export interface WorkState {
   events: Array<WorkEvent>
 }
 
-export interface StoreState {
-  bucket: string
-  /** 桶里的目录，平时是空的 */
-  prefix: string
-  files: Array<StoreFile>
-}
+// ---- 定时检查 ----
 
 /** 定时检查比较哪一部分。都空着就比整页的字 */
 export interface WatchPick {

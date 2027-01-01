@@ -8,12 +8,30 @@ import { Button, ProviderDot } from './ui'
 
 const same = (a: Side, b: Side) => a.provider === b.provider && a.mount === b.mount
 
-/** 一边选完是什么，用一句话说 */
+/** 选完是什么，用一句话说 */
 const ABOUT: Record<TrialMount, string> = {
   juicefs: '你平时的 ~，装过的、写过的都在，几条对话共用',
   s3fs: '这条对话单独一个 ~，不碰你平时那个',
   own: '这条对话单独一台，~ 在机器自己的盘上',
 }
+
+function about(left: Side, right: Side | null): string {
+  if (right)
+    return left.provider === right.provider
+      ? '比 ~ 的两种放法：放同样的文件，做同样的事，中途断一次机器。约 4 分钟'
+      : '比两家的机器：装同一个助手，弄坏、睡着、到上限、删机器各来一次。约 6 分钟'
+  if (!left.mount) return '~ 在你的 Archil 盘上，和另外两家的不通'
+  if (left.provider === 'sprites' && left.mount === 'juicefs') return '你平时的 ~，会从 E2B 搬到 Sprites 上，共用它的对话一起过去'
+  return ABOUT[left.mount]
+}
+
+/** 打开「对比」时右边先选什么。最常比的两种：s3fs 对 JuiceFS，E2B 对 Sprites */
+function opponent({ provider, mount }: Side): Side {
+  if (mount === 's3fs') return { provider, mount: 'juicefs' }
+  return provider === 'sprites' ? { provider: 'e2b', mount: 'juicefs' } : { provider: 'sprites', mount: 'own' }
+}
+
+const inR2 = (id: ProviderId) => (R2_PROVIDERS as ReadonlyArray<ProviderId>).includes(id)
 
 function Choice({ label, options, children }: { label: string; options: number; children: React.ReactNode }) {
   return (
@@ -75,7 +93,6 @@ function Picker({ name, side, providers, onChange }: { name: string; side: Side;
 }
 
 export function Start({ providers, busy, onStart }: { providers: Array<ProviderInfo>; busy: boolean; onStart: (sides: Array<Side>) => void }) {
-  const inR2 = (id: ProviderId) => (R2_PROVIDERS as ReadonlyArray<ProviderId>).includes(id)
   // E2B 是首选；没配好就用下一家能用的
   const order = [...R2_PROVIDERS, ...PROVIDER_IDS.filter((id) => !inR2(id))]
   const ready = order.find((id) => !providers.find((item) => item.id === id)?.missing) ?? 'e2b'
@@ -89,19 +106,9 @@ export function Start({ providers, busy, onStart }: { providers: Array<ProviderI
     if (right) return setRight(null)
     const first: Side = inR2(left.provider) ? left : { provider: 'e2b', mount: 'juicefs' }
     setLeft(first)
-    // 最常比的两种：s3fs 对 JuiceFS，E2B 对 Sprites
-    setRight(first.mount === 's3fs' ? { provider: first.provider, mount: 'juicefs' } : first.provider === 'sprites' ? { provider: 'e2b', mount: 'juicefs' } : { provider: 'sprites', mount: 'own' })
+    setRight(opponent(first))
   }
   const clash = right !== null && same(left, right)
-  const about = right
-    ? left.provider === right.provider
-      ? '比 ~ 的两种放法：放同样的文件，做同样的事，中途断一次机器。约 4 分钟'
-      : '比两家的机器：装同一个助手，弄坏、睡着、到上限、删机器各来一次。约 6 分钟'
-    : left.mount
-      ? left.provider === 'sprites' && left.mount === 'juicefs'
-        ? '你平时的 ~，会从 E2B 搬到 Sprites 上，共用它的对话一起过去'
-        : ABOUT[left.mount]
-      : '~ 在你的 Archil 盘上，和另外两家的不通'
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -126,7 +133,7 @@ export function Start({ providers, busy, onStart }: { providers: Array<ProviderI
           <Button look="primary" className="h-10 px-5" disabled={busy || clash} onClick={() => onStart(right ? [left, right] : [left])}>
             {busy ? '正在准备…' : right ? '开始对比' : '开始'}
           </Button>
-          <p className="min-w-0 flex-1 text-[13px] text-muted">{clash ? '两边选的一样，换一边' : about}</p>
+          <p className="min-w-0 flex-1 text-[13px] text-muted">{clash ? '两边选的一样，换一边' : about(left, right)}</p>
         </div>
       </div>
     </div>

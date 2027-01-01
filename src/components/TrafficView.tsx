@@ -1,6 +1,6 @@
+import { clock, took } from '../lib/time'
 import type { Traffic } from '../lib/types'
 
-const took = (ms: number) => (ms < 1000 ? `${ms} 毫秒` : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} 秒`)
 const total = ({ calls }: Traffic) => calls.reduce((sum, { count }) => sum + count, 0)
 
 /** 一行：发了多少、等了多久。这就是它为什么慢 */
@@ -25,7 +25,7 @@ export function TrafficView({ traffic }: { traffic: Traffic }) {
           <tbody>
             {first.map(({ at, method, path, status, ms }, index) => (
               <tr key={index}>
-                <td className="w-16 text-muted tabular-nums">{new Date(at).toLocaleTimeString('zh-CN', { hour12: false })}</td>
+                <td className="w-16 text-muted tabular-nums">{clock(at)}</td>
                 <td className="w-14">{method}</td>
                 <td className="truncate" title={path}>{path}</td>
                 <td className="w-9 text-right text-muted">{status}</td>

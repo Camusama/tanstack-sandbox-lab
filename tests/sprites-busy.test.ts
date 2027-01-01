@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { spriteApi } from '../src/machines/sprites.server'
+import { spriteApi } from '../src/providers/sprites.server'
 it('上一个操作没收尾就等一下再发', async () => {
   const replies = [new Response('{"error":{"code":"sprite_operation_in_progress"}}', { status: 409 }), new Response('{"ok":1}')]
   const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => replies.shift()!)

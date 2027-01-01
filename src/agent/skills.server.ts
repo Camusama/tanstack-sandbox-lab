@@ -10,11 +10,12 @@ import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { filter } from '@tanstack/ai-skills'
 import type { SkillSource } from '@tanstack/ai-skills'
 import { skillDirectory } from '@tanstack/ai-skills/node'
+import { quote } from '../lib/shell.server'
 import { OWN_MACHINE, ownMachineOnly, PROVIDER_IDS, sharesMachine, SLASH } from '../lib/types'
 import type { CommandResult, ProviderId, SkillInfo, SkillProgress, Thread } from '../lib/types'
-import { clip, quote, runCommand } from '../machines/commands.server'
-import { hasModelKey, modelEnv } from '../machines/model-access.server'
-import { providerInfo } from '../machines/providers.server'
+import { clip, runCommand } from '../machines/commands.server'
+import { hasModelKey, modelEnv } from '../providers/model-access.server'
+import { providerInfo } from '../providers/providers.server'
 
 /** 所有 skill 放在这里，每个一个文件夹 */
 export const SKILLS_FOLDER = resolve('skills')

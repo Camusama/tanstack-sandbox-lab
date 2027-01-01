@@ -12,13 +12,13 @@ import { randomUUID } from 'node:crypto'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { STORE_FILES, STORE_MOUNT, STORE_PREFIX } from '../lib/types'
 import { serial } from '../lib/serial'
+import { quote, stage } from '../lib/shell.server'
 import type { StoreFile, StoreProof } from '../lib/types'
 import type { FixedStore } from '../store/fixed-store.server'
 import { r2Bucket } from '../store/r2.server'
 import type { R2Config } from '../store/r2.server'
 import { workPrefix } from '../store/work-store.server'
-import { quote } from './commands.server'
-import { KEY_HOURS, LAB } from './mount-tool.server'
+import { KEY_HOURS, LAB, ownerOf } from './mount-tool.server'
 import type { MountedFolder, MountTool } from './mount-tool.server'
 import { rclone } from './rclone.server'
 
@@ -29,7 +29,7 @@ const asRoot = (script: string) => `sudo -n sh -c ${quote(script)}`
 
 /** workspace: false 是「我的电脑」：只挂人设和记忆，它的文件在家目录那块盘上 */
 export function machineMounts(config: R2Config, store: FixedStore, { workspace = true, tool = rclone }: { workspace?: boolean; tool?: MountTool } = {}) {
-  const disks = (threadId: string, root: string): Array<MountedFolder> => [
+  const folders = (threadId: string, root: string): Array<MountedFolder> => [
     ...(workspace ? [{ id: 'work' as const, prefix: `${workPrefix(threadId)}files/`, at: root, write: true }] : []),
     { id: 'store', prefix: STORE_PREFIX, at: STORE_MOUNT, write: false },
   ]
@@ -80,23 +80,21 @@ export function machineMounts(config: R2Config, store: FixedStore, { workspace =
         `mkdir -p ${folder.at}`,
         // 盘没挂上时，这个空目录写不进东西，不会有文件悄悄留在机器里
         `chattr +i ${folder.at} 2>/dev/null || true`,
-        ...tool.mount(config, folder, (text) => text.replace('%u', `$(stat -c %u ${staging})`).replace('%g', `$(stat -c %g ${staging})`)),
+        ...tool.mount(config, folder, ownerOf(staging)),
       ]),
       `echo $(($(date +%s) + ${KEY_HOURS * 3600})) > ${LAB}/expires`,
       `rm -rf ${staging}`,
     ].join('\n')
 
   const attach = async (handle: SandboxHandle, threadId: string, root: string, clean: boolean) => {
-    const all = disks(threadId, root)
+    const all = folders(threadId, root)
     const files = await store.list()
     const check = asRoot(verify(all, files))
     if (!clean && (await handle.process.exec(check, { cwd: '/' })).exitCode === 0) return
 
     if (tool.needsMarker) for (const { prefix } of all) await r2Bucket(config).put(prefix, '')
-    const staging = `/tmp/lab-${randomUUID()}`
-    await handle.process.exec(`mkdir -m 700 ${staging}`, { cwd: '/' })
-    for (const disk of all) await handle.fs.write(`${staging}/${disk.id}.conf`, tool.settings(config, disk))
-    for (const [name, body] of Object.entries(tool.files)) await handle.fs.write(`${staging}/${name}`, body())
+    const keys = Object.fromEntries(all.map((folder) => [`${folder.id}.conf`, tool.settings(config, folder)]))
+    const staging = await stage(handle, { ...keys, ...tool.files() })
     const mounted = await handle.process.exec(asRoot(mountScript(all, staging, clean)), { cwd: '/' })
     const checked = mounted.exitCode === 0 && (await handle.process.exec(check, { cwd: '/' })).exitCode === 0
     if (checked) return

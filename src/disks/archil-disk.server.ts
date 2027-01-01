@@ -5,7 +5,8 @@
  * 机器写的东西大约一秒内就到盘上。
  */
 import { Archil, ArchilError } from 'disk'
-import type { SandboxHandle } from '@tanstack/ai-sandbox'
+import { pause } from '../lib/pause'
+import { exec } from '../lib/shell.server'
 import type { Disk, DiskClient } from './disk'
 
 export interface ArchilConfig {
@@ -22,8 +23,6 @@ export const homeFolder = ({ folder }: ArchilConfig) => `${folder}/home`
 export const homeLabel = (config: ArchilConfig) => ({ home: config.folder.replaceAll('/', '.') })
 
 export const notFound = (error: unknown) => error instanceof ArchilError && error.status === 404
-
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
 /**
  * 开新机器之前把家目录腾出来。来到这一步说明登记里已经没有能用的机器了：
@@ -63,14 +62,10 @@ export function archilDisks(config: ArchilConfig): DiskClient {
   const byHand = async (): Promise<never> => {
     throw new Error('Archil 的盘由你在它的控制台建和删')
   }
-  const exec = async (handle: SandboxHandle, command: string) => {
-    const { exitCode, stderr, stdout } = await handle.process.exec(command, { cwd: '/' })
-    if (exitCode !== 0) throw new Error((stderr.trim() || stdout.trim() || `退出码 ${exitCode}`).slice(-300))
-  }
   return {
     disks: { get: toDisk, list: async () => [await toDisk(config.diskId)], create: byHand, delete: byHand },
 
-    /** 开机器时已经由 Archil 挂好（archil.server.ts 的 mounts），这里核对是真的挂着，不是机器自己盘上的空目录 */
+    /** 开机器时已经由 Archil 挂好（providers/archil.server.ts 的 mounts），这里核对是真的挂着，不是机器自己盘上的空目录 */
     async mount(handle, _, mountpoint) {
       await exec(handle, `mountpoint -q ${mountpoint} || { echo 'Archil 的盘没挂上' >&2; exit 1; }`)
       return false

@@ -10,12 +10,13 @@ import type { ProcessOptions, SandboxCapabilities, SandboxHandle, SandboxProvide
 import type { Sandbox } from 'disk'
 import { archilClient, freeHome, homeFolder, homeLabel, notFound } from '../disks/archil-disk.server'
 import type { ArchilConfig } from '../disks/archil-disk.server'
+import { pause } from '../lib/pause'
+import { exec, quote } from '../lib/shell.server'
 import { HOME_DIR, STORE_MOUNT } from '../lib/types'
 import type { FixedStore } from '../store/fixed-store.server'
-import { quote } from './commands.server'
 
 const IDLE_SECONDS = 120
-export const PREVIEW_SECONDS = 600
+const PREVIEW_SECONDS = 600
 const PORT_TOKEN_TTL = '24h'
 
 const CAPABILITIES: SandboxCapabilities = {
@@ -87,11 +88,8 @@ function toHandle(sandbox: Sandbox): SandboxHandle {
     },
   }
   /** 内容走 base64，二进制和奇怪的文件名都不会在路上变样 */
-  const output = async (command: string, signal?: AbortSignal) => {
-    const result = await process.exec(command, { cwd: '/', ...(signal ? { signal } : {}) })
-    if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `退出码 ${result.exitCode}`)
-    return Buffer.from(result.stdout, 'base64')
-  }
+  const output = async (command: string, signal?: AbortSignal) =>
+    Buffer.from(await exec({ process }, command, { cwd: '/', ...(signal ? { signal } : {}) }), 'base64')
   const readBytes: SandboxHandle['fs']['readBytes'] = async (path, options) =>
     new Uint8Array(await output(`base64 < ${quote(real(path))}`, options?.signal))
 
@@ -171,7 +169,7 @@ export function archil(config: ArchilConfig): SandboxProvider {
       if (!sandbox) return null
       // 正在暂停或正在停，等它停稳再叫醒
       for (let i = 0; i < 60 && ['pending', 'pausing', 'stopping'].includes(sandbox.status); i++) {
-        await new Promise((done) => setTimeout(done, 500))
+        await pause(500)
         await sandbox.refresh()
       }
       if (sandbox.status === 'paused') await sandbox.resume()

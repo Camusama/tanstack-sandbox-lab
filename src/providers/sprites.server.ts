@@ -11,10 +11,10 @@
  * - 写工作区里的文件要绕一下：/workspace 是挂载的 R2，官方接口写不进去。
  */
 import { randomUUID } from 'node:crypto'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { spritesSandbox } from '@tanstack/ai-sandbox-sprites'
 import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
-import { quote } from './commands.server'
+import { pause } from '../lib/pause'
+import { exec, quote } from '../lib/shell.server'
 
 export const SPRITES_ROOT = '/home/sprite/workspace'
 const API = 'https://api.sprites.dev/v1/sprites'
@@ -44,7 +44,7 @@ async function request(
     })
     const text = await response.text()
     if (response.status === 409 && text.includes(BUSY) && Date.now() < giveUp) {
-      await sleep(2000, undefined, signal ? { signal } : {})
+      await pause(2000, signal)
       continue
     }
     if (!response.ok && response.status !== 404)
@@ -58,12 +58,8 @@ const at = (name: string) => `/${encodeURIComponent(name)}`
 function adapt(handle: SandboxHandle, root: string): SandboxHandle {
   const real = (path: string) => path.replace(/^\/workspace(?=\/|$)/, root)
   /** 内容走 base64，二进制和奇怪的文件名都不会在路上变样 */
-  const output = async (command: string, signal?: AbortSignal): Promise<Buffer> => {
-    const result = await handle.process.exec(command, { ...(signal ? { signal } : {}) })
-    if (result.exitCode !== 0)
-      throw new Error(result.stderr.trim() || result.stdout.trim() || `退出码 ${result.exitCode}`)
-    return Buffer.from(result.stdout, 'base64')
-  }
+  const output = async (command: string, signal?: AbortSignal) =>
+    Buffer.from(await exec(handle, command, signal ? { signal } : {}), 'base64')
   handle.fs.readBytes = async (path, options) =>
     new Uint8Array(await output(`base64 < ${quote(real(path))}`, options?.signal))
   handle.fs.read = async (path, options) =>

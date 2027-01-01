@@ -101,12 +101,12 @@ function Workbench() {
                 <section key={item.id} aria-label={name(item)} className="flex min-h-0 min-w-0 flex-col">
                   <header className="flex items-start justify-between gap-3 border-b border-line px-4 py-2">
                     <div className="min-w-0">
-                    <span className="flex items-center gap-2 font-medium">
-                      <ProviderDot provider={item.provider} />
-                      {name(item)}
-                      {item.mount && <HomeInfo mount={item.mount} />}
-                    </span>
-                    {item.mount && <MountLine threadId={item.id} mount={item.mount} />}
+                      <span className="flex items-center gap-2 font-medium">
+                        <ProviderDot provider={item.provider} />
+                        {name(item)}
+                        {item.mount && <HomeInfo mount={item.mount} />}
+                      </span>
+                      {item.mount && <MountLine threadId={item.id} mount={item.mount} />}
                     </div>
                     <button type="button" className="shrink-0 text-[13px] text-muted hover:text-ink" onClick={() => select(item.id, true)}>
                       单独看，带机器面板

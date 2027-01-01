@@ -1,22 +1,22 @@
-/** 服务端的单例，路由和 server function 都从这里取。 */
+/** 服务端的单例，路由和 server function 都从这里取。整个应用怎么拼起来，看 build() */
+import { archilDisks } from '../disks/archil-disk.server'
+import { juiceDisks } from '../disks/juicefs-disk.server'
+import { ownDisks } from '../disks/own-disk.server'
+import { s3fsDisks } from '../disks/s3fs-disk.server'
+import { sharesMachine } from '../lib/types'
+import type { Thread, TrialMount } from '../lib/types'
+import { ARCHIL_COMPUTER, COMPUTER, computerService, trialDisk } from '../machines/computer.server'
+import { machineService } from '../machines/machines.server'
+import { machineMounts } from '../mounts/machine-mounts.server'
+import { archilStore } from '../providers/archil.server'
+import { archilConfig, providerInfo } from '../providers/providers.server'
 import { sqlitePersistence } from '../store/chat-persistence.server'
 import { database } from '../store/db.server'
 import { fixedStore } from '../store/fixed-store.server'
 import { r2Bucket, r2Config } from '../store/r2.server'
 import { threadStore } from '../store/threads.server'
 import { workStore } from '../store/work-store.server'
-import { machineService } from '../machines/machines.server'
-import { archilStore } from '../machines/archil.server'
-import { ARCHIL_COMPUTER, COMPUTER, computerService, trialDisk } from '../machines/computer.server'
-import { archilDisks } from '../disks/archil-disk.server'
-import { juiceDisks } from '../disks/juicefs-disk.server'
-import { s3fsDisks } from '../disks/s3fs-disk.server'
-import { machineMounts } from '../machines/mounts.server'
-import { archilConfig, providerInfo } from '../machines/providers.server'
 import { startTicking, watchService } from '../watches/watches.server'
-import { sharesMachine } from '../lib/types'
-import { ownDisks } from '../disks/own-disk.server'
-import type { Thread, TrialMount } from '../lib/types'
 
 function build() {
   const db = database()
@@ -28,21 +28,23 @@ function build() {
   const watches = watchService(db)
   startTicking(watches)
   const threads = threadStore(db)
+
   const top = r2Bucket({ ...config, prefix: '' })
-  const juice = juiceDisks(db, config, top)
+  const disks = { juicefs: juiceDisks(db, config, top), s3fs: s3fsDisks(db, config, top), own: ownDisks(db) }
   const storeOnly = machineMounts(config, store, { workspace: false })
-  const computer = computerService(db, work, juice, storeOnly)
-  const trialDisks = { juicefs: juice, s3fs: s3fsDisks(db, config, top), own: ownDisks(db) }
+  const computer = computerService(db, work, disks.juicefs, storeOnly)
   /** 对比的两边，和单独选了 s3fs 或自带的盘的对话：自己一台机器、一块自己的盘 */
   const trials = new Map<string, typeof computer>()
   const trial = (threadId: string, mount: TrialMount) => {
-    const known = trials.get(threadId) ?? computerService(db, work, trialDisks[mount], storeOnly, { key: threadId, disk: trialDisk(threadId) })
+    const known = trials.get(threadId) ?? computerService(db, work, disks[mount], storeOnly, { key: threadId, disk: trialDisk(threadId) })
     trials.set(threadId, known)
     return known
   }
-  // 没填钥匙也建得出来，用到时才连
-  const onArchil = () => computerService(db, work, archilDisks(archilConfig()), archilStore(store), { key: ARCHIL_COMPUTER })
-  const archilComputer = providerInfo('archil').missing ? null : onArchil()
+
+  const archilComputer = providerInfo('archil').missing
+    ? null
+    : computerService(db, work, archilDisks(archilConfig()), archilStore(store), { key: ARCHIL_COMPUTER })
+
   setInterval(() => {
     const own = threads.list().flatMap(({ id, mount }) => (mount ? [trial(id, mount)] : []))
     for (const each of [computer, archilComputer, ...own])
@@ -73,20 +75,21 @@ export function requireThread(id: string): Thread {
   return thread
 }
 
-/** 这条对话用哪台机器：平时自己一台，「我的电脑」是几条对话共用的那台 */
-export function machineOf(thread: Pick<Thread, 'id' | 'computer' | 'provider' | 'mount'>) {
-  const { id, computer, provider, mount } = thread
-  if (mount) return { machines: lab().trial(id, mount).machines, key: id, home: lab().trial(id, mount) }
-  if (!computer) return { machines: lab().machines, key: id, home: undefined }
-  return { machines: computerOf(thread).machines, home: computerOf(thread), key: provider === 'archil' ? ARCHIL_COMPUTER : COMPUTER }
-}
-
+/** 这条对话的 ~：自己单独的，或者几条对话共用的「我的电脑」。老的独立机器没有 */
 export function computerOf({ id, provider, mount }: Pick<Thread, 'id' | 'provider' | 'mount'>) {
   if (mount) return lab().trial(id, mount)
   if (provider !== 'archil') return lab().computer
   const { archilComputer } = lab()
   if (!archilComputer) throw new Error(`Archil 用不了：${providerInfo('archil').missing}`)
   return archilComputer
+}
+
+/** 这条对话用哪台机器。key 是机器登记里的编号 */
+export function machineOf(thread: Pick<Thread, 'id' | 'computer' | 'provider' | 'mount'>) {
+  const { id, computer, provider, mount } = thread
+  if (!computer) return { machines: lab().machines, key: id, home: undefined }
+  const home = computerOf(thread)
+  return { machines: home.machines, home, key: mount ? id : provider === 'archil' ? ARCHIL_COMPUTER : COMPUTER }
 }
 
 /** 用同一台电脑的对话，包括它自己 */

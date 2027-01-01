@@ -1,4 +1,5 @@
 import { Check, CircleAlert, Loader2, X } from 'lucide-react'
+import { clock, took } from '../lib/time'
 import type { DrillRow } from '../lib/types'
 import { trafficLine, TrafficView } from './TrafficView'
 
@@ -23,8 +24,8 @@ function Evidence({ log = [], traffic }: Pick<DrillRow, 'log' | 'traffic'>) {
         {log.map(({ at, machine, what, out, ms }, index) => (
           <div key={index} className="min-w-0 space-y-1">
             <p className="text-muted tabular-nums">
-              {new Date(at).toLocaleTimeString('zh-CN', { hour12: false })}　机器 {machine}
-              {ms > 0 && `　用了 ${ms < 1000 ? `${ms} 毫秒` : `${(ms / 1000).toFixed(1)} 秒`}`}
+              {clock(at)}　机器 {machine}
+              {ms > 0 && `　用了 ${took(ms)}`}
             </p>
             <pre className="max-h-56 overflow-auto rounded bg-raised px-2 py-1.5 font-mono text-[11px] leading-5 break-words whitespace-pre-wrap">
               {what}

@@ -1,25 +1,34 @@
 /** 页面能调的服务端动作（TanStack Start server function）。 */
+import { randomUUID } from 'node:crypto'
+import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { randomUUID } from 'node:crypto'
-import { APPROVAL_MODES, HOMES, MOUNT_LABELS, PROVIDER_IDS, STORE_FILES, TRIAL_MOUNTS, WATCH_MINUTES, WORKSPACE } from '../lib/types'
-import { sharesMachine } from '../lib/types'
-import type { ProviderId, Side, StoreState, Thread, WorkState } from '../lib/types'
 import { listSkills, readSkillFile, SKILLS_FOLDER } from '../agent/skills.server'
+import { APPROVAL_MODES, HOMES, MOUNT_LABELS, PROVIDER_IDS, sharesMachine, STORE_FILES, TRIAL_MOUNTS, WATCH_MINUTES, WORKSPACE } from '../lib/types'
+import type { ProviderId, Side, StoreState, Thread, WorkState } from '../lib/types'
 import { runCommand } from '../machines/commands.server'
 import { describeRecovery, MachineLost, workspaceFiles } from '../machines/machines.server'
-import type { SandboxHandle } from '@tanstack/ai-sandbox'
-import { providerInfo } from '../machines/providers.server'
+import { providerInfo } from '../providers/providers.server'
 import { computerOf, lab, machineOf, requireIdle, requireMachineIdle, requireThread, sharing } from './lab.server'
 
 const threadId = z.object({ threadId: z.string() })
 const filePath = threadId.extend({ path: z.string().max(1000) })
 
+/** 这条对话，和它用的机器 */
+function threadMachine(id: string) {
+  const thread = requireThread(id)
+  return { thread, provider: thread.provider, ...machineOf(thread) }
+}
+
+/** 这家没配好就不往下做 */
+function requireReady(provider: ProviderId) {
+  const { missing, label } = providerInfo(provider)
+  if (missing) throw new Error(`${label} 用不了：${missing}`)
+}
+
 /** 在页面上直接动机器。中途断了就换一台，重新挂上固定存储 */
 async function change<T>(id: string, task: (handle: SandboxHandle) => Promise<T>): Promise<T> {
-  const thread = requireThread(id)
-  const { provider } = thread
-  const { machines, key } = machineOf(thread)
+  const { thread, provider, machines, key } = threadMachine(id)
   const handle = await machines.open(key, provider)
   try {
     return await machines.working(key, provider, handle, () => task(handle))
@@ -88,10 +97,7 @@ async function moveHome(thread: Thread, provider: ProviderId) {
 export const startThreads = createServerFn({ method: 'POST' })
   .validator(z.object({ sides: z.array(side).min(1).max(2) }))
   .handler(async ({ data: { sides } }): Promise<Array<Thread>> => {
-    for (const { provider } of sides) {
-      const { missing, label } = providerInfo(provider)
-      if (missing) throw new Error(`${label} 用不了：${missing}`)
-    }
+    for (const { provider } of sides) requireReady(provider)
     const { threads } = lab()
     const [one, two] = sides as [Side, Side?]
     if (two) {
@@ -100,13 +106,15 @@ export const startThreads = createServerFn({ method: 'POST' })
       const pairId = randomUUID()
       // 差 1 毫秒，并排时就照选的先后放左右
       const now = Date.now()
-      return [one, two].map((each, index) => threads.create(each.provider, sideTitle(each), pairId, true, each.mount, now + index))
+      return [one, two].map((each, index) =>
+        threads.create(each.provider, { title: sideTitle(each), pairId, computer: true, mount: each.mount, now: now + index }),
+      )
     }
-    if (one.mount && one.mount !== 'juicefs') return [threads.create(one.provider, undefined, null, true, one.mount)]
+    if (one.mount && one.mount !== 'juicefs') return [threads.create(one.provider, { computer: true, mount: one.mount })]
     // 平时的 ~：几条对话共用，现在在另一家的话先搬过来
     const now = threads.list().find((thread) => sharesMachine(thread) && thread.provider !== 'archil')
     if (now && one.provider !== 'archil') await moveHome(now, one.provider)
-    return [threads.create(one.provider, undefined, null, true)]
+    return [threads.create(one.provider, { computer: true })]
   })
 
 export const renameThread = createServerFn({ method: 'POST' })
@@ -165,9 +173,8 @@ export const saveStoreFile = createServerFn({ method: 'POST' })
 export const checkStore = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
-    const thread = requireThread(data.threadId)
-    const { machines, key } = machineOf(thread)
-    return lab().mounts.prove(await machines.open(key, thread.provider))
+    const { machines, key, provider } = threadMachine(data.threadId)
+    return lab().mounts.prove(await machines.open(key, provider))
   })
 
 // ---- 定时检查，不碰机器 ----
@@ -209,8 +216,7 @@ export const seeWatchChange = createServerFn({ method: 'POST' })
 export const switchProvider = createServerFn({ method: 'POST' })
   .validator(threadId.extend({ provider: z.enum(PROVIDER_IDS) }))
   .handler(async ({ data }) => {
-    const { missing, label } = providerInfo(data.provider)
-    if (missing) throw new Error(`${label} 用不了：${missing}`)
+    requireReady(data.provider)
     const thread = requireThread(data.threadId)
     if (thread.mount) throw new Error('这条对话的 ~ 是它自己的，不能换机器。新建一条再选')
     if ((thread.provider === 'archil') !== (data.provider === 'archil')) {
@@ -230,11 +236,10 @@ export const switchProvider = createServerFn({ method: 'POST' })
 export const getMachine = createServerFn()
   .validator(threadId)
   .handler(({ data }) => {
-    const thread = requireThread(data.threadId)
-    const { machines, key } = machineOf(thread)
+    const { machines, key, provider } = threadMachine(data.threadId)
     return {
-      ...machines.status(key, thread.provider),
-      checkpoints: machines.checkpoints(key, thread.provider),
+      ...machines.status(key, provider),
+      checkpoints: machines.checkpoints(key, provider),
     }
   })
 
@@ -242,35 +247,31 @@ export const getMachine = createServerFn()
 export const isAwake = createServerFn()
   .validator(threadId)
   .handler(({ data }) => {
-    const thread = requireThread(data.threadId)
-    const { machines, key } = machineOf(thread)
-    return machines.awake(key, thread.provider)
+    const { machines, key, provider } = threadMachine(data.threadId)
+    return machines.awake(key, provider)
   })
 
 export const startMachine = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
-    const thread = requireThread(data.threadId)
-    const { machines, key } = machineOf(thread)
-    await machines.open(key, thread.provider)
+    const { machines, key, provider } = threadMachine(data.threadId)
+    await machines.open(key, provider)
   })
 
 export const destroyMachine = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
-    const thread = requireThread(data.threadId)
+    const { thread, machines, key, provider } = threadMachine(data.threadId)
     await requireMachineIdle(thread)
-    const { machines, key } = machineOf(thread)
-    await machines.retire(key, thread.provider)
+    await machines.retire(key, provider)
   })
 
 /** 模拟机器突然断掉。正在回复时也能用，要看的就是干到一半断了会怎样 */
 export const interruptMachine = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
-    const thread = requireThread(data.threadId)
-    const { machines, key } = machineOf(thread)
-    await machines.interrupt(key, thread.provider)
+    const { machines, key, provider } = threadMachine(data.threadId)
+    await machines.interrupt(key, provider)
   })
 
 export const execCommand = createServerFn({ method: 'POST' })
@@ -282,9 +283,8 @@ export const execCommand = createServerFn({ method: 'POST' })
 export const openPreview = createServerFn({ method: 'POST' })
   .validator(threadId.extend({ port: z.number().int().min(1024).max(65535) }))
   .handler(async ({ data }) => {
-    const thread = requireThread(data.threadId)
-    const { machines, key } = machineOf(thread)
-    return machines.preview(await machines.open(key, thread.provider), thread.provider, data.port)
+    const { machines, key, provider } = threadMachine(data.threadId)
+    return machines.preview(await machines.open(key, provider), provider, data.port)
   })
 
 export const createCheckpoint = createServerFn({ method: 'POST' })

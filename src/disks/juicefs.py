@@ -284,9 +284,9 @@ def loop():
         time.sleep(max(1, 2 * (time.time() - started)))
 
 
-def main(action):
+def main(action, *owner):
     if action == 'attach':
-        attach(json.load(sys.stdin))
+        attach({**json.load(sys.stdin), **dict(zip(('uid', 'gid'), map(int, owner)))})
     elif action == 'renew':
         config = {**load(CONFIG), **json.load(sys.stdin)}
         store(CONFIG, config)
@@ -304,6 +304,6 @@ def main(action):
 
 if __name__ == '__main__':
     try:
-        main(sys.argv[1])
+        main(*sys.argv[1:])
     except RuntimeError as problem:
         sys.exit(str(problem))

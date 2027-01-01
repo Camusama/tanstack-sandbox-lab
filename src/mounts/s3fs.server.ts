@@ -29,7 +29,7 @@ export const s3fs: MountTool = {
     `  rm -rf ${LAB}/mamba ${LAB}/conda`,
     'fi',
   ],
-  files: { 's3fs.lock': () => readFileSync(resolve('src/machines/s3fs.lock'), 'utf8') },
+  files: () => ({ 's3fs.lock': readFileSync(resolve('src/mounts/s3fs.lock'), 'utf8') }),
   needsMarker: true,
 
   // 带会话令牌的钥匙只能从环境变量给

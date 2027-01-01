@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { workspacePath } from '../src/machines/paths'
+import { workspacePath } from '../src/lib/paths'
 
 const ROOT = '/home/sprite/workspace'
 

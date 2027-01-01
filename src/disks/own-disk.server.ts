@@ -3,26 +3,23 @@
  * 机器睡着再醒、退回存档，~ 都跟着机器走；机器整台没了，~ 也没了。
  */
 import type { DatabaseSync } from 'node:sqlite'
-import { diskTable } from './common.server'
+import { exec } from '../lib/shell.server'
 import type { DiskClient } from './disk'
+import { diskTable } from './disk-table.server'
 
 export function ownDisks(db: DatabaseSync): DiskClient {
   const table = diskTable(db)
   return {
     onMachine: true,
     disks: table.disks(async () => {}),
-    async mount(handle, id, mountpoint, { force = false } = {}) {
+    async mount(handle, id, mountpoint, { force } = {}) {
       if (table.claim(handle, id, force).mine) return false
-      const made = await handle.process.exec(
-        `user=$(id -un); sudo -n sh -c "mkdir -p ${mountpoint} && cp -rn /etc/skel/. ${mountpoint} && chown -R $user: ${mountpoint}"`,
-        { cwd: '/' },
-      )
-      if (made.exitCode !== 0) throw new Error(`家目录没建好：${made.stderr.trim().slice(-300)}`)
+      await exec(handle, `user=$(id -un); sudo -n sh -c "mkdir -p ${mountpoint} && cp -rn /etc/skel/. ${mountpoint} && chown -R $user: ${mountpoint}"`)
       // 换了机器就是一个新的 ~，里面没有以前的东西，所以一直是第 1 世代
-      table.attached(id, handle.id, mountpoint, 1, 0)
+      table.attached(id, handle.id, mountpoint, 1)
       return true
     },
     sync: async () => {},
-    unmount: async (handle, mountpoint) => void table.detached(String(table.mounted(handle, mountpoint).id)),
+    unmount: async (handle, mountpoint) => void table.detached(table.mountedAt(handle, mountpoint)),
   }
 }

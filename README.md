@@ -154,6 +154,28 @@ E2B 接上 JuiceFS 以后，「换机器会丢数据」这个差别就没有了�
 | 闲置后 | 睡着，软件还在 | 2 分钟后暂停（开过预览的 10 分钟），软件和内存还在 |
 | 能预览的端口 | 只有 8080 | 任意 |
 
+## 想借用哪块
+
+先看 [examples/disk-on-e2b.ts](examples/disk-on-e2b.ts)：40 来行，一块存在 R2 的盘先后挂到两台 E2B 机器上，第一台删掉，文件还在。
+`pnpm example` 能直接跑，十几秒，跑完自己收拾。
+
+| 想要 | 看这里 | 一起带走 |
+| --- | --- | --- |
+| 盘的接口 | `src/disks/disk.ts` | `src/lib/types.ts` 里的 `Traffic` |
+| `~` 存在 R2，换机器还在（JuiceFS） | `src/disks/juicefs-disk.server.ts`、`juicefs.py` | 同目录的 `disk-table`、`r2-disk`，`src/mounts/mount-tool`，`src/store/r2`，`src/lib/shell`、`serial` |
+| 同上，用 s3fs | `src/disks/s3fs-disk.server.ts`、`s3fs-traffic.py` | 上一行除了 JuiceFS 那两个，加 `src/mounts/s3fs.server.ts`、`s3fs.lock` |
+| 只把 R2 的一个目录挂上，能读写或只读 | `src/mounts/machine-mounts.server.ts`、`rclone.server.ts` | `src/mounts/mount-tool`、`src/store/` |
+| 只给一个目录、会过期的 R2 钥匙 | `src/store/r2.server.ts` 的 `shortKey` | 不用 |
+| Sprites 接 TanStack AI，补上官方包的坑 | `src/providers/sprites.server.ts` | `src/lib/shell`、`pause` |
+| Archil 接 TanStack AI（官方没有） | `src/providers/archil.server.ts` | `src/disks/archil-disk`，`src/lib/shell`、`pause` |
+| 沙箱里的脚本调大模型，钥匙不进沙箱 | `src/providers/model-access.server.ts` | 不用 |
+| 机器断了自动换一台接着做 | `src/machines/machines.server.ts` | 和这个应用连得紧，适合照着写，不适合直接搬 |
+
+几个 `.py` 和 `.lock` 是运行时按 `src/…` 的路径读的，换了位置要改读它的那一行。
+
+引用只朝一个方向：`lib`、`store` 在最底下，往上是 `mounts`、`disks`、`providers`、`machines`，最上面是 `drills`、`agent`、`server`。
+例外只有两处：`store/schema.ts` 从 `disks` 拿盘的建表语句；`lib/queries.ts` 是页面取数据用的，会用到 `server`。
+
 ## 跑起来
 
 需要 Node 22.13 以上和 pnpm。

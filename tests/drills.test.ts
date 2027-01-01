@@ -45,5 +45,5 @@ test('中途停下，不再往下做，装的东西照样收拾', async () => {
 test('一对对话记得住彼此，平时建的没有对子', () => {
   const threads = threadStore(openDatabase(':memory:'))
   expect(threads.create('e2b').pairId).toBeNull()
-  expect(threads.create('sprites', '甲', 'p').pairId).toBe('p')
+  expect(threads.create('sprites', { title: '甲', pairId: 'p' }).pairId).toBe('p')
 })

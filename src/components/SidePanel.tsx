@@ -93,7 +93,7 @@ export function SidePanel({
         <MachineTab thread={thread} provider={provider} />
       </div>
       <div role="tabpanel" className={tab === 'files' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-        <FilesTab thread={thread} />
+        <FilesTab thread={thread} visible={tab === 'files'} />
       </div>
       <div role="tabpanel" className={tab === 'terminal' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         <TerminalTab thread={thread} />

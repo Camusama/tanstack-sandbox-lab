@@ -1,11 +1,10 @@
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { HOME_DIR, WORKSPACE } from '../lib/types'
+import { quote } from '../lib/shell.server'
 import type { CommandResult } from '../lib/types'
 
 const OUTPUT_LIMIT = 20_000
 export const MAX_TIMEOUT_S = 600
-
-export const quote = (text: string) => `'${text.replace(/'/g, `'\\''`)}'`
 
 /** 太长就留头尾：开头说明在做什么，结尾通常是报错 */
 export function clip(text: string, limit = OUTPUT_LIMIT): { text: string; truncated: boolean } {

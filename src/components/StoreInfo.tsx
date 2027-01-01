@@ -6,7 +6,7 @@ import { Code, InfoButton, Source } from './InfoButton'
 
 /**
  * 弹窗里的代码：从下面两个文件里摘出来，去掉了出错处理，参数填成实际的值。改了那边要一起改这里。
- *   src/store/r2.server.ts、src/machines/mounts.server.ts
+ *   src/store/r2.server.ts、src/mounts/machine-mounts.server.ts
  */
 function snippets({ bucket, prefix }: StoreState) {
   const profile = `${prefix}${STORE_PREFIX}`
@@ -84,7 +84,7 @@ export function StoreInfo() {
           </section>
           <section className="space-y-2">
             <h3 className="font-medium">
-              用 rclone 挂到 E2B、Sprites <Source>src/machines/mounts.server.ts</Source>
+              用 rclone 挂到 E2B、Sprites <Source>src/mounts/machine-mounts.server.ts</Source>
             </h3>
             <p>1. 签两把 24 小时的短期钥匙，各管一个目录</p>
             <Code>{code.key}</Code>

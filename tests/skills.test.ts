@@ -2,9 +2,9 @@ import { expect, test, vi } from 'vitest'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { listSkills, readSkillFile, runSkillScript, skillsFor } from '../src/agent/skills.server'
 import { SLASH } from '../src/lib/types'
-import { hasModelKey } from '../src/machines/model-access.server'
+import { hasModelKey } from '../src/providers/model-access.server'
 
-vi.mock('../src/machines/model-access.server', () => ({ hasModelKey: vi.fn(() => true), modelEnv: vi.fn() }))
+vi.mock('../src/providers/model-access.server', () => ({ hasModelKey: vi.fn(() => true), modelEnv: vi.fn() }))
 
 // 写坏的 SKILL.md 会被官方包悄悄跳过，所以这里点名
 test('每个 skill 都读得到，分得清要不要机器', async () => {

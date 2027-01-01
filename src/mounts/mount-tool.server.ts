@@ -1,4 +1,4 @@
-/** 挂载工具要会做的几件事。R2 挂到机器上用哪个程序都行，核对、换钥匙、收尾都是 mounts.server.ts 一套 */
+/** 挂载工具要会做的几件事。R2 挂到机器上用哪个程序都行，核对、换钥匙、收尾都是 machine-mounts.server.ts 一套 */
 import { shortKey } from '../store/r2.server'
 import type { R2Config } from '../store/r2.server'
 
@@ -24,8 +24,8 @@ export interface MountTool {
   process: string
   /** 装好它，装过就跳过 */
   install: Array<string>
-  /** 安装要用的文件，先放到机器的临时目录 $staging */
-  files: Record<string, () => string>
+  /** 安装要用的文件，文件名对内容，先放到机器的临时目录 $staging */
+  files: () => Record<string, string>
   /** 桶里没有目录标记就挂不上，要先放一个 */
   needsMarker: boolean
   /** 带钥匙的配置，写成 <id>.conf */
@@ -39,6 +39,10 @@ export interface MountTool {
   /** 绕开挂载，拿机器里某块盘的钥匙直接往桶里写一个 */
   put: (config: R2Config, id: MountedFolder['id'], name: string) => string
 }
+
+/** 挂载的文件归机器平时用的那个用户，也就是建临时目录的那个 */
+export const ownerOf = (staging: string) => (text: string) =>
+  text.replace('%u', `$(stat -c %u ${staging})`).replace('%g', `$(stat -c %g ${staging})`)
 
 export const r2Key = (config: R2Config, { prefix, write }: MountedFolder) =>
   shortKey(config, { prefix, write, seconds: KEY_HOURS * 3600 })

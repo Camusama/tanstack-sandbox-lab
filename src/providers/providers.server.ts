@@ -1,12 +1,12 @@
 /** 各家沙箱的配置。加一家只改这一个文件和 lib/types.ts 里的 PROVIDER_IDS。 */
-import { e2bSandbox } from '@tanstack/ai-sandbox-e2b'
 import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
+import { e2bSandbox } from '@tanstack/ai-sandbox-e2b'
 import { Sandbox as E2B, SandboxNotFoundError } from 'e2b'
+import type { ArchilConfig } from '../disks/archil-disk.server'
+import { HOME_DIR } from '../lib/types'
 import type { ProviderId, ProviderInfo } from '../lib/types'
 import { R2_ENV } from '../store/r2.server'
 import { archil, archilAwake, archilKeep } from './archil.server'
-import type { ArchilConfig } from '../disks/archil-disk.server'
-import { HOME_DIR } from '../lib/types'
 import { restoreSprite, spriteAwake, sprites, SPRITES_ROOT } from './sprites.server'
 
 const env = (name: string) => process.env[name]?.trim() ?? ''

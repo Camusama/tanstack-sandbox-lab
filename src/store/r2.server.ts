@@ -183,6 +183,10 @@ export function r2Bucket(config: R2Config): Bucket {
   }
 }
 
+/** 删掉一个目录下的全部东西 */
+export const removeAll = async (bucket: Bucket, prefix: string) =>
+  bucket.remove((await bucket.list(prefix)).map(({ name }) => name))
+
 /** 一次最多同时做 40 个 */
 export async function inBatches<T>(items: Array<T>, work: (item: T) => Promise<unknown>) {
   for (let i = 0; i < items.length; i += 40) await Promise.all(items.slice(i, i + 40).map(work))

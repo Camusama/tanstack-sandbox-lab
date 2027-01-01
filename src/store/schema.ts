@@ -1,4 +1,6 @@
 /** 对话、运行记录、审批、机器登记、存档，全部在一个 SQLite 文件里。 */
+import { DISKS_SQL } from '../disks/disk-table.server'
+
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS threads (
   id text PRIMARY KEY NOT NULL,
@@ -86,15 +88,7 @@ CREATE TABLE IF NOT EXISTS watch_changes (
   seen integer NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS watch_changes_watch ON watch_changes (watch_id, id);
-CREATE TABLE IF NOT EXISTS disks (
-  id text PRIMARY KEY NOT NULL,
-  name text NOT NULL,
-  generation integer NOT NULL DEFAULT 0,
-  key_until integer NOT NULL DEFAULT 0,
-  mounted_on text,
-  mountpoint text,
-  created_at integer NOT NULL
-);
+${DISKS_SQL}
 CREATE TABLE IF NOT EXISTS checkpoints (
   id text PRIMARY KEY NOT NULL,
   thread_id text NOT NULL,

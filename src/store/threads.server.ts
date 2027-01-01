@@ -26,7 +26,10 @@ export function threadStore(db: DatabaseSync) {
     get,
     list: (): Array<Thread> =>
       db.prepare('SELECT * FROM threads ORDER BY updated_at DESC').all().map(toThread),
-    create(provider: ProviderId, title = UNTITLED, pairId: string | null = null, computer = false, mount: TrialMount | null = null, now = Date.now()): Thread {
+    create(
+      provider: ProviderId,
+      { title = UNTITLED, pairId = null, computer = false, mount = null, now = Date.now() }: Partial<Pick<Thread, 'title' | 'pairId' | 'computer' | 'mount'>> & { now?: number } = {},
+    ): Thread {
       const id = randomUUID()
       db.prepare(
         `INSERT INTO threads (id, title, provider, approval, pair_id, computer, mount, created_at, updated_at) VALUES (?, ?, ?, 'ask', ?, ?, ?, ?, ?)`,

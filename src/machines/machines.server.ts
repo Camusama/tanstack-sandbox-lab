@@ -7,17 +7,18 @@ import { randomUUID } from 'node:crypto'
 import { defineSandbox, defineWorkspace } from '@tanstack/ai-sandbox'
 import type { SandboxEnsureContext, SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import { asText, inOrder } from '../lib/files'
+import { workspacePath } from '../lib/paths'
+import { pause } from '../lib/pause'
 import { serial } from '../lib/serial'
+import { exec, quote } from '../lib/shell.server'
 import { PROVIDER_IDS, WORK_LOOK_SECONDS, WORKSPACE } from '../lib/types'
 import type { Checkpoint, FileEntry, Machine, ProviderId, WorkSave } from '../lib/types'
 import { sqliteInstanceStore } from '../store/instances.server'
 import { checkpointStore } from '../store/threads.server'
 import type { WorkStore } from '../store/work-store.server'
-import { quote } from './commands.server'
-import type { MachineMounts } from './mounts.server'
-import { workspacePath } from './paths'
-import { localPreview } from './preview-proxy.server'
-import { checkpointsOutliveMachine, providerEntry, providerRoot } from './providers.server'
+import type { MachineMounts } from '../mounts/machine-mounts.server'
+import { localPreview } from '../providers/preview-proxy.server'
+import { checkpointsOutliveMachine, providerEntry, providerRoot } from '../providers/providers.server'
 
 /** 测试里换成假的 provider */
 type OpenProvider = (id: ProviderId) => SandboxProvider
@@ -53,8 +54,6 @@ export function describeRecovery({ lost, save }: Recovery, computer = false): st
     '装过的软件和起过的服务也都没有了。',
   ].join('')
 }
-
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
 export function machineService(
   db: DatabaseSync,
@@ -349,10 +348,7 @@ export function machineService(
 /** agent 的文件操作，经过机器，路径一律先收进 /workspace */
 export function workspaceFiles(handle: SandboxHandle) {
   const at = (path: string) => workspacePath(path, handle.workspaceRoot)
-  const run = async (command: string) => {
-    const { exitCode, stderr, stdout } = await handle.process.exec(command, { cwd: '/' })
-    if (exitCode !== 0) throw new Error(stderr.trim() || stdout.trim() || `退出码 ${exitCode}`)
-  }
+  const run = async (command: string) => void (await exec(handle, command))
   /** 命令里用真实位置 */
   const real = (path: string) => {
     const clean = at(path)

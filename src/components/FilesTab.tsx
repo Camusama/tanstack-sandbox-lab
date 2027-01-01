@@ -17,9 +17,12 @@ type Action =
 
 export function FilesTab({
   thread,
+  visible = true,
   onDirty,
 }: {
   thread: Thread
+  /** 正在看这一页。没在看就不去列文件：列一次会让机器多醒两分钟 */
+  visible?: boolean
   /** 有没有没保存的改动 */
   onDirty?: (dirty: boolean) => void
 }) {
@@ -27,16 +30,18 @@ export function FilesTab({
   const [dir, setDir] = useState('.')
   if (open !== null)
     return <Editor key={open} thread={thread} path={open} onClose={() => setOpen(null)} onDirty={onDirty} />
-  return <Browser key={dir} thread={thread} dir={dir} onDir={setDir} onOpen={setOpen} />
+  return <Browser key={dir} thread={thread} visible={visible} dir={dir} onDir={setDir} onOpen={setOpen} />
 }
 
 function Browser({
   thread,
+  visible,
   dir,
   onDir,
   onOpen,
 }: {
   thread: Thread
+  visible: boolean
   dir: string
   onDir: (dir: string) => void
   onOpen: (path: string) => void
@@ -46,7 +51,7 @@ function Browser({
   // 「我的电脑」的文件要经过机器才读得到。睡着时不去列，免得一打开页面就把它叫醒
   const awake = useQuery({ ...awakeQuery(thread.id, thread.provider), enabled: computer })
   const asleep = computer && awake.data !== true
-  const files = useQuery({ ...filesQuery(thread.id, dir), enabled: !asleep })
+  const files = useQuery({ ...filesQuery(thread.id, dir), enabled: visible && !asleep })
   const wake = useMutation({
     mutationFn: () => startMachine({ data: { threadId: thread.id } }),
     onSettled: () => client.invalidateQueries({ queryKey: machineKey(thread.id, thread.provider) }),

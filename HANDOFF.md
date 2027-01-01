@@ -22,7 +22,7 @@
 - 页面上能编辑 `Memory.md` 和 `Personal.md`，它们在固定的存储里，沙箱只能读这两个。
 - 固定存储用 **Cloudflare R2，要挂载**，放本机太简陋。只用桶 `tanstack-sandbox-lab`，主人别的桶不许碰。
 - 页面要有信息图标：一句话说存储在哪，下面用真实代码片段讲后端怎么走 S3 API、怎么挂到机器上，不要大段文字。
-  片段写在 `StoreInfo.tsx`，改了 `r2.server.ts` 或 `mounts.server.ts` 要一起改。
+  片段写在 `StoreInfo.tsx`，改了 `r2.server.ts` 或 `machine-mounts.server.ts` 要一起改。
 - 页面各处要能体现「长任务干到一半机器断了，能从固定存储恢复」。
 - skill 要支持两种：只有说明的不开机器；带脚本的在沙箱里跑，脚本自己能调大模型。用**典型做法**，不自己造中转。
   沙箱里的大模型用 DeepSeek 官方接口。
@@ -55,7 +55,7 @@
 
 **2027-01-01 的状态：手上没有做到一半的事。** 主人要的都做完、推送了，本机 3300 跑的是最新代码。
 
-- 最近做完的：新对话页直接选机器和 `~`，打开「对比」多一边；对比的每一步能看到真实命令、返回和 R2 请求；E2B 接上 JuiceFS 再和 Sprites 比。
+- 最近做完的：整理代码，按用途分了 `disks`、`mounts`、`providers`，加了最小例子，功能没变。再往前：新对话页直接选机器和 `~`，打开「对比」多一边；对比的每一步能看到真实命令、返回和 R2 请求；E2B 接上 JuiceFS 再和 Sprites 比。
   主人准备拿它给别人演示，顺序见 README「新建对话」。
 - 等主人定的（没定之前都不要动）：
   - Sprites 要不要长期留。
@@ -118,34 +118,48 @@ Sprites 的旧令牌 `tanstack-sandbox-lab` 还在 Fly 账号里，已经不用�
 agent 循环跑在本机服务里，机器只是它的工具。没有用官方的 `withSandbox()`：它在停下或断线时会销毁机器。
 
 ```
+examples/disk-on-e2b.ts           最小的例子：一块盘先后挂两台机器（pnpm example）
 src/routes/api.chat.ts            对话入口：chat() + 持久化 + 断线续传
-src/agent/                        工具、系统提示词（带上人设和记忆）、停下
-skills/                           每个文件夹一个 skill，SKILL.md 格式
-src/agent/skills.server.ts        读 skill；把带脚本的放进沙箱执行
-src/machines/model-access.server.ts  沙箱里的脚本怎么调大模型
+
+src/server/lab.server.ts          整个应用怎么拼起来；一条对话用哪台机器、哪个 ~
+src/server/functions.ts           页面能调的全部服务端动作
+src/agent/                        工具、系统提示词（带上人设和记忆）、停下；skills.server.ts 读 skill，把带脚本的放进沙箱执行
+src/drills/                       对比任务：drill 按步骤跑，box 是能对机器做的动作，ways 是每家具体怎么做
+
+src/machines/machines.server.ts   一条对话在每家一台机器；发现断了、换新机器、接着挂；存档、预览
+src/machines/computer.server.ts   我的电脑：共用的机器，家目录挂盘，闲了收起来
+src/machines/commands.server.ts   跑用户的命令、起服务；home-tools.server.ts 软件怎么装进家目录
+
+src/providers/providers.server.ts 各家的配置，加一家从这里开始
+src/providers/sprites.server.ts   官方 Sprites 包的补丁，见下
+src/providers/archil.server.ts    Archil 的沙箱，接成 SandboxProvider；人设和记忆的副本
+src/providers/model-access.server.ts  沙箱里的脚本怎么调大模型；preview-proxy.server.ts 预览转发
+
+src/disks/disk.ts                 盘的接口，照 Archil。下面四种实现，一种一个文件
+src/disks/juicefs-disk.server.ts  JuiceFS 加 R2（E2B、Sprites）；机器里跑的是 juicefs.py
+src/disks/s3fs-disk.server.ts     s3fs 直接挂 R2；s3fs-traffic.py 从它的日志里数请求
+src/disks/own-disk.server.ts      就用机器自己的盘（Sprites 的「自带的盘」），机器没了就没了
+src/disks/archil-disk.server.ts   Archil 的盘，开新机器前把家目录腾出来
+src/disks/disk-table.server.ts    盘的登记；r2-disk.server.ts 是 JuiceFS 和 s3fs 共用的
+
+src/mounts/mount-tool.server.ts   挂载工具的接口；rclone.server.ts 平时用，s3fs.server.ts（版本在 s3fs.lock）选了 s3fs 才用
+src/mounts/machine-mounts.server.ts  把 R2 的目录挂到机器上、核对、重新挂、等传完
+
 src/store/r2.server.ts            R2 的读写，以及给机器签短期钥匙
 src/store/fixed-store.server.ts   人设和记忆的正本
 src/store/work-store.server.ts    工作文件：页面直接看和改、存档的副本、写入和断开的记录
-src/machines/mounts.server.ts     把 R2 挂到机器上、核对、重新挂、等传完
-src/machines/mount-tool.server.ts 挂载工具的接口；rclone.server.ts 平时用，s3fs.server.ts（版本在 s3fs.lock）选了 s3fs 才用
-src/machines/providers.server.ts  两家的配置，加一家从这里开始
-src/machines/machines.server.ts   一条对话在每家一台机器；发现断了、换新机器、接着挂；存档、预览
-src/machines/sprites.server.ts    官方 Sprites 包的补丁，见下
-src/machines/preview-proxy.server.ts  预览转发
-src/drills/                       对比任务：能对这条对话的机器做的动作、按步骤跑
-src/disks/disk.ts                 盘的接口，照 Archil
-src/disks/juicefs-disk.server.ts  盘的实现：JuiceFS 加 R2（E2B、Sprites）；机器里跑的是 juicefs.py
-src/disks/s3fs-disk.server.ts     盘的实现：s3fs 直接挂 R2；s3fs-traffic.py 从它的日志里数请求
-src/disks/own-disk.server.ts      盘的实现：就用机器自己的盘（Sprites 的「自带的盘」），机器没了就没了
-src/disks/archil-disk.server.ts   盘的实现：Archil 的盘，开新机器前把家目录腾出来
-src/machines/archil.server.ts     Archil 的沙箱，接成 SandboxProvider；人设和记忆的副本
-src/machines/home-tools.server.ts 软件怎么装进家目录、数一遍装了什么
-src/machines/computer.server.ts   我的电脑：共用的机器，家目录挂盘，闲了收起来
+src/store/                        其余是 SQLite，文件在 data/lab.db
+src/lib/                          前后端共用的形状（types.ts）和小工具；shell.server.ts 是在沙箱里跑命令的那几个
 src/watches/                      定时检查：取网页、挑出要比的部分、比较、提醒
-src/server/functions.ts           页面能调的全部服务端动作
-src/store/                        SQLite，文件在 data/lab.db
+skills/                           每个文件夹一个 skill，SKILL.md 格式
 src/components/                   页面；Start 是新对话的选择页，DrillSteps 和 TrafficView 是运行细节，StoreCards 是人设和记忆，Work 是存和断的状态，StoreInfo 是说明
 ```
+
+引用只朝一个方向：`lib`、`store`，往上 `mounts`、`disks`、`providers`、`machines`，最上面 `drills`、`agent`、`server`。
+别的项目要借用哪块，README「想借用哪块」有清单；改了这几个文件夹之间的引用要一起改它。
+
+老的独立机器（工作区用 rclone 挂 R2）页面上已经不再新建，但以前的对话还在用，所以代码留着。哪天那几条对话不要了，
+`rclone.server.ts`、`machine-mounts.server.ts` 里 workspace 那半、`work-store.server.ts` 的大部分可以一起删。
 
 ## 怎么挂载
 
@@ -214,7 +228,7 @@ src/components/                   页面；Start 是新对话的选择页，Dril
   JuiceFS 没有这种日志，只从它的 `.stats` 数个数，它在后台传，所以没有「等了多久」。
 - **边更新边读**：s3fs 改名是复制再删，别的程序会正好读到文件不存在。只试 20 秒时 5 次里碰上 3 次，所以最多试 60 秒、碰上就停，两边规则一样。这样连试 6 次都碰上了（7 到 32 秒），JuiceFS 试了 3 次、各 60 秒，一次没有。没碰上就照实显示没碰上。
 - Git 同时提交：s3fs 上另外量过放开时间跑，4 个里成了 3 个，用了 293 秒，1 个重试 30 次后放弃，`git fsck` 没有坏。所以放在「快不快」。
-- 两边都是 `computerService` 加一块叫 `trial-<对话>` 的临时盘，只有盘的实现不同（`s3fs-disk.server.ts`、`juicefs-disk.server.ts`，共用的在 `common.server.ts`）。
+- 两边都是 `computerService` 加一块叫 `trial-<对话>` 的临时盘，只有盘的实现不同（`s3fs-disk.server.ts`、`juicefs-disk.server.ts`，共用的在 `r2-disk.server.ts`）。
   不碰主人真的家目录，所以能放心断机；`computer` 是 true 但不共用，代码里用 `sharesMachine()` 区分。删对话时连盘一起删。
 - 步骤在 `skills/posix-check/scripts/drill.mjs`，在机器里干活的是 `check.py`，都不知道自己在哪一边。开始时放的文件是固定种子生成的，
   算一个内容指纹，断机换机器后再算一次：改名停在一半时内容也没丢，只是分在两个文件夹。
@@ -227,7 +241,7 @@ src/components/                   页面；Start 是新对话的选择页，Dril
   - 文件夹里套着文件夹时 `mv` 必报错（5 次都是 `Directory not empty`），文件过去了，留下空的旧文件夹。`pnpm live e2b s3fs` 就停在这一步。
   - 老文件：rclone 存的软链接会变成 `.rclonelink` 普通文件，脚本没有执行权限。页面改的文件，机器最多晚 5 秒看到。
   - 好处是权限真的能改，写完就在 R2。
-  - 要换的话，改 `mounts.server.ts` 里 `tool` 的默认值，再处理上面这几条。
+  - 要换的话，改 `machine-mounts.server.ts` 里 `tool` 的默认值，再处理上面这几条。
 
 ## Archil
 
@@ -319,6 +333,9 @@ src/components/                   页面；Start 是新对话的选择页，Dril
 - **存档**：机器快照里没有工作区，所以在 R2 里另存一份副本，恢复时两边一起换回去。
 
 ## 坑
+
+- **页面上没在看的东西不许碰机器。** E2B 每连一次就从那时起至少再醒 2 分钟。「文件」标签以前藏着也会去列目录，
+  撞上对比里「连开上限到了」那一秒，E2B 就停不下来，结果变成「一直开着」。现在打开「文件」才列。
 
 - **Ubuntu 下载源偶尔连上了不回话**（域名后面十来台服务器，常有几台很慢或不通），`apt-get` 会一直等。Sprites 新机器要装 fuse3，所以下载限时重试（`INSTALL_FUSE`），
   最多约两分钟，装不上就报原因。
