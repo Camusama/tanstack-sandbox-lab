@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { Chat } from '../components/Chat'
-import { MountInfo } from '../components/MountInfo'
+import { MountInfo, MountLine } from '../components/MountInfo'
 import { Rail } from '../components/Rail'
 import { SidePanel } from '../components/SidePanel'
 import { Button, ErrorNote, ProviderDot } from '../components/ui'
@@ -15,13 +15,13 @@ import { createComparison, createMountComparison, createThread } from '../server
 export const Route = createFileRoute('/')({
   validateSearch: z.object({
     thread: z.string().optional(),
-    /** 两家对比的一对里只看这一条 */
+    /** E2B 对比 Sprites的一对里只看这一条 */
     solo: z.boolean().optional(),
   }),
   component: Workbench,
 })
 
-/** 并排时的先后：前后对比是「之前」在左，两家对比照服务商的顺序 */
+/** 并排时的先后：挂法对比是 s3fs 在左，E2B 对比 Sprites照服务商的顺序 */
 const place = ({ mount, provider }: Thread) => (mount ? TRIAL_MOUNTS.indexOf(mount) : PROVIDER_IDS.indexOf(provider))
 
 const LABELS = { archil: 'Archil', e2b: 'E2B', sprites: 'Sprites' }
@@ -102,13 +102,16 @@ function Workbench() {
             <div className="grid min-h-0 flex-1 grid-rows-2 divide-y divide-line lg:grid-cols-2 lg:grid-rows-1 lg:divide-x lg:divide-y-0">
               {pair.map((item) => (
                 <section key={item.id} aria-label={item.mount ? MOUNT_LABELS[item.mount] : LABELS[item.provider]} className="flex min-h-0 min-w-0 flex-col">
-                  <header className="flex items-center justify-between border-b border-line px-4 py-2">
+                  <header className="flex items-start justify-between gap-3 border-b border-line px-4 py-2">
+                    <div className="min-w-0">
                     <span className="flex items-center gap-2 font-medium">
                       <ProviderDot provider={item.provider} />
                       {item.mount ? MOUNT_LABELS[item.mount] : LABELS[item.provider]}
                       {item.mount && <MountInfo mount={item.mount} />}
                     </span>
-                    <button type="button" className="text-[13px] text-muted hover:text-ink" onClick={() => select(item.id, true)}>
+                    {item.mount && <MountLine threadId={item.id} mount={item.mount} />}
+                    </div>
+                    <button type="button" className="shrink-0 text-[13px] text-muted hover:text-ink" onClick={() => select(item.id, true)}>
                       单独看，带机器面板
                     </button>
                   </header>

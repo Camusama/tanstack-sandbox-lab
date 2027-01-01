@@ -7,15 +7,15 @@ import { threadStore } from '../store/threads.server'
 import { workStore } from '../store/work-store.server'
 import { machineService } from '../machines/machines.server'
 import { archilStore } from '../machines/archil.server'
-import { s3fs } from '../machines/s3fs.server'
 import { ARCHIL_COMPUTER, COMPUTER, computerService, trialDisk } from '../machines/computer.server'
 import { archilDisks } from '../disks/archil-disk.server'
 import { juiceDisks } from '../disks/juicefs-disk.server'
+import { s3fsDisks } from '../disks/s3fs-disk.server'
 import { machineMounts } from '../machines/mounts.server'
 import { archilConfig, providerInfo } from '../machines/providers.server'
 import { startTicking, watchService } from '../watches/watches.server'
 import { sharesMachine } from '../lib/types'
-import type { Thread } from '../lib/types'
+import type { Thread, TrialMount } from '../lib/types'
 
 function build() {
   const db = database()
@@ -27,13 +27,15 @@ function build() {
   const watches = watchService(db)
   startTicking(watches)
   const threads = threadStore(db)
-  const juice = juiceDisks(db, config, r2Bucket({ ...config, prefix: '' }))
+  const top = r2Bucket({ ...config, prefix: '' })
+  const juice = juiceDisks(db, config, top)
   const storeOnly = machineMounts(config, store, { workspace: false })
   const computer = computerService(db, work, juice, storeOnly)
-  /** 「前后对比」里 JuiceFS 那边，每条对话自己一台 */
+  const trialDisks = { juicefs: juice, s3fs: s3fsDisks(db, config, top) }
+  /** 「s3fs 对比 JuiceFS」：每条对话自己一台机器、一块临时的盘，只有盘不一样 */
   const trials = new Map<string, typeof computer>()
-  const trial = (threadId: string) => {
-    const known = trials.get(threadId) ?? computerService(db, work, juice, storeOnly, { key: threadId, disk: trialDisk(threadId) })
+  const trial = (threadId: string, mount: TrialMount) => {
+    const known = trials.get(threadId) ?? computerService(db, work, trialDisks[mount], storeOnly, { key: threadId, disk: trialDisk(threadId) })
     trials.set(threadId, known)
     return known
   }
@@ -41,16 +43,14 @@ function build() {
   const onArchil = () => computerService(db, work, archilDisks(archilConfig()), archilStore(store), { key: ARCHIL_COMPUTER })
   const archilComputer = providerInfo('archil').missing ? null : onArchil()
   setInterval(() => {
-    const own = threads.list().filter(({ mount }) => mount === 'juicefs')
-    for (const each of [computer, archilComputer, ...own.map(({ id }) => trial(id))])
+    const own = threads.list().flatMap(({ id, mount }) => (mount ? [trial(id, mount)] : []))
+    for (const each of [computer, archilComputer, ...own])
       each?.tend().catch((error) => console.error('没照看好「我的电脑」', error))
   }, 60_000).unref()
   return {
     persistence: sqlitePersistence(db),
     threads,
     machines: machineService(db, work, mounts),
-    /** 「前后对比」里 s3fs 那边 */
-    s3fsMachines: machineService(db, work, machineMounts(config, store, { tool: s3fs })),
     trial,
     computer,
     archilComputer,
@@ -75,14 +75,13 @@ export function requireThread(id: string): Thread {
 /** 这条对话用哪台机器：平时自己一台，「我的电脑」是几条对话共用的那台 */
 export function machineOf(thread: Pick<Thread, 'id' | 'computer' | 'provider' | 'mount'>) {
   const { id, computer, provider, mount } = thread
-  if (mount === 's3fs') return { machines: lab().s3fsMachines, key: id }
-  if (mount === 'juicefs') return { machines: lab().trial(id).machines, key: id }
+  if (mount) return { machines: lab().trial(id, mount).machines, key: id }
   if (!computer) return { machines: lab().machines, key: id }
   return { machines: computerOf(thread).machines, key: provider === 'archil' ? ARCHIL_COMPUTER : COMPUTER }
 }
 
 export function computerOf({ id, provider, mount }: Pick<Thread, 'id' | 'provider' | 'mount'>) {
-  if (mount) return lab().trial(id)
+  if (mount) return lab().trial(id, mount)
   if (provider !== 'archil') return lab().computer
   const { archilComputer } = lab()
   if (!archilComputer) throw new Error(`Archil 用不了：${providerInfo('archil').missing}`)

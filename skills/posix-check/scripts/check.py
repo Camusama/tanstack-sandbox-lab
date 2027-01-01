@@ -4,8 +4,10 @@
 标准输出是一行 JSON。脚本不知道、也不判断自己在哪种盘上。
 """
 import fcntl
+import hashlib
 import json
 import os
+import random
 import signal
 import sqlite3
 import subprocess
@@ -14,6 +16,7 @@ import threading
 import time
 
 ROOT, WHAT = sys.argv[1:3]
+LOG = 50 << 20
 os.makedirs(ROOT, exist_ok=True)
 os.chdir(ROOT)
 os.environ.update(GIT_AUTHOR_NAME='a', GIT_AUTHOR_EMAIL='a@a', GIT_COMMITTER_NAME='a', GIT_COMMITTER_EMAIL='a@a', npm_config_cache='/tmp/posix-npm')
@@ -44,6 +47,43 @@ def count(folder):
         return None
 
 
+def fingerprint():
+    """开始时放的那些文件的内容。照片在哪个文件夹都算，后来往日志里加的不算"""
+    total = hashlib.sha256(open('说明.md', 'rb').read())
+    with open('日志.log', 'rb') as file:
+        total.update(file.read(LOG))
+    found = {}
+    for folder in ('照片', '照片-2026'):
+        for name in os.listdir(folder) if os.path.isdir(folder) else []:
+            found[name] = open(f'{folder}/{name}', 'rb').read()
+    for name in sorted(found):
+        total.update(name.encode() + found[name])
+    return total.hexdigest()[:8]
+
+
+def start():
+    """两边开始时放一模一样的文件：说明、50 MB 日志、40 张照片"""
+    write('说明.md', '开始时两边放的是同一份文件。\n')
+    with open('日志.log', 'wb') as file:
+        file.write(random.Random(1).randbytes(1 << 20) * (LOG >> 20))
+    os.mkdir('照片')
+    names = list(range(40))
+
+    def work():
+        while names:
+            try:
+                i = names.pop()
+            except IndexError:
+                return
+            with open(f'照片/{i}.jpg', 'wb') as file:
+                file.write(random.Random(i).randbytes(20000))
+
+    workers = [threading.Thread(target=work) for _ in range(20)]
+    [worker.start() for worker in workers]
+    [worker.join() for worker in workers]
+    return {'right': count('照片') == 40, 'fingerprint': fingerprint()}
+
+
 def files():
     os.mkdir('notes')
     for i in range(15):
@@ -60,15 +100,12 @@ def link():
 
 def append():
     """往 50 MB 的日志末尾加 5 行，每行都要落盘"""
-    with open('app.log', 'wb') as file:
-        file.write(os.urandom(1 << 20) * 50)
-    started = time.time()
-    with open('app.log', 'ab') as file:
+    with open('日志.log', 'ab') as file:
         for _ in range(5):
             file.write(b'line\n')
             file.flush()
             os.fsync(file.fileno())
-    return {'right': os.path.getsize('app.log') == 50 * (1 << 20) + 25, 'seconds': time.time() - started}
+    return {'right': os.path.getsize('日志.log') == LOG + 25}
 
 
 def database():
@@ -109,25 +146,6 @@ def same():
     return {'mode': os.stat('key').st_mode & 0o777 == 0o600, 'link': os.readlink('link') == 'key', 'lock': locked}
 
 
-def prepare():
-    """断机之前：放好 40 个文件"""
-    os.mkdir('照片')
-    names = list(range(40))
-
-    def work():
-        while names:
-            try:
-                i = names.pop()
-            except IndexError:
-                return
-            write(f'照片/{i}.txt', str(i) * 100)
-
-    workers = [threading.Thread(target=work) for _ in range(20)]
-    [worker.start() for worker in workers]
-    [worker.join() for worker in workers]
-    return {'right': count('照片') == 40}
-
-
 def rename():
     """一直在后台跑，等着被断掉"""
     def book():
@@ -153,7 +171,7 @@ def after():
     """换了机器以后看剩下什么"""
     db = sqlite3.connect('ledger.db')
     fine = db.execute('pragma integrity_check').fetchone()[0] == 'ok'
-    return {'old': count('照片'), 'new': count('照片-2026'), 'fine': fine, 'rows': db.execute('select count(*) from ledger').fetchone()[0]}
+    return {'old': count('照片'), 'new': count('照片-2026'), 'fine': fine, 'rows': db.execute('select count(*) from ledger').fetchone()[0], 'fingerprint': fingerprint()}
 
 
 if __name__ == '__main__':

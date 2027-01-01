@@ -22,17 +22,16 @@ import { providerEntry } from './providers.server'
 export const COMPUTER = 'computer'
 export const ARCHIL_COMPUTER = 'archil'
 const DISK_NAME = 'home'
-/** 「前后对比」里 JuiceFS 那边：自己一台机器、一块临时的盘，不碰「我的电脑」 */
+/** 「s3fs 对比 JuiceFS」的两边：各自一台机器、一块临时的盘，不碰「我的电脑」 */
 export const trialDisk = (threadId: string) => `trial-${threadId}`
 
 /** 刚挂上：告诉系统家目录在这里（ssh 只认系统里登记的），让 npm -g 装进家目录，再把用户自己要起的东西起起来 */
-const settleIn = (provider: string) => [
+const settleIn = (tools: boolean) => [
   'set -e; ready=/tmp/lab-home-ready; [ ! -e $ready ] || exit 0',
   `$([ "$(id -u)" = 0 ] || echo sudo -n) sed -i -E ${quote('s#^(')}"$(id -un)"${quote(`:([^:]*:){4})[^:]*#\\1${HOME_DIR}#`)} /etc/passwd`,
   `cd ${HOME_DIR} && mkdir -p .local/bin`,
   `[ -e .npmrc ] || echo ${quote('prefix=${HOME}/.local')} > .npmrc`,
-  // Archil 免费档连不上 conda 的软件源，放了也用不了
-  ...(provider === 'archil' ? [] : [PREPARE_TOOLS]),
+  ...(tools ? [PREPARE_TOOLS] : []),
   `if [ -f startup.sh ]; then HOME=${HOME_DIR} setsid nohup bash -lc 'bash ~/startup.sh' > startup.log 2>&1 < /dev/null & fi`,
   'touch $ready',
 ].join('\n')
@@ -143,7 +142,8 @@ export function computerService(
         await store.attach(handle, key, root)
         await mount(handle)
         if (ready.has(handle.id)) return
-        const result = await handle.process.exec(settleIn(handle.provider), { cwd: '/' })
+        // Archil 免费档连不上 conda 的软件源，放了也用不了；临时的盘上不装软件
+        const result = await handle.process.exec(settleIn(disk === DISK_NAME && handle.provider !== 'archil'), { cwd: '/' })
         if (result.exitCode !== 0) throw new Error(`家目录没准备好：${result.stderr.trim().slice(-300)}`)
         ready.add(handle.id)
       },

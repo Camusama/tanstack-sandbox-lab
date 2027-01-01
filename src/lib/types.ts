@@ -16,11 +16,11 @@ export interface Thread {
   title: string
   provider: ProviderId
   approval: ApprovalMode
-  /** 「两家对比」一起建的两条对话，这个值相同。平时是 null */
+  /** 「E2B 对比 Sprites」一起建的两条对话，这个值相同。平时是 null */
   pairId: string | null
   /** 用「我的电脑」：和别的这类对话共用一台机器和一个家目录。新对话默认是它。false 是独立机器，一条对话一台。Archil 上的都是 true */
   computer: boolean
-  /** 「前后对比」里这一边的文件怎么挂：s3fs 是之前，juicefs 是之后。平时是 null */
+  /** 「s3fs 对比 JuiceFS」里这一边的 ~ 怎么挂。平时是 null */
   mount: TrialMount | null
   createdAt: number
   updatedAt: number
@@ -110,17 +110,19 @@ export interface SkillProgress {
 /** 对比任务的一步。两家各在自己的对话里走同样的步骤 */
 export interface DrillRow {
   title: string
+  /** 从这一步起是新的一组，写在上面的标题 */
+  group?: { title: string; note?: string }
   /** ok 扛住了；warn 能用但有代价；bad 没扛住；info 只是交代发生了什么 */
   state: 'waiting' | 'running' | 'ok' | 'warn' | 'bad' | 'info'
   text: string
 }
 
-/** 对比建好两条对话后，各自发的第一句话。providers 是「两家对比」，mounts 是「前后对比」 */
+/** 对比建好两条对话后，各自发的第一句话。providers 是「E2B 对比 Sprites」，mounts 是「s3fs 对比 JuiceFS」 */
 export const COMPARE = {
   providers: { title: '7×24 小时助手', message: '/personal-assistant' },
-  mounts: { title: '家目录', message: '/posix-check' },
+  mounts: { message: '/posix-check' },
 }
-export const MOUNT_LABELS: Record<TrialMount, string> = { s3fs: '之前：s3fs', juicefs: '之后：JuiceFS' }
+export const MOUNT_LABELS: Record<TrialMount, string> = { s3fs: 's3fs', juicefs: 'JuiceFS' }
 
 /** 消息开头的 `/名字`，点名用哪个 skill */
 export const SLASH = /^\/([a-z0-9-]*)(?=\s|$)/

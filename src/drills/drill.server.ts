@@ -1,6 +1,6 @@
 /**
  * 对比任务：在一条对话自己的机器上，按 skill 里 scripts/drill.mjs 写的步骤走一遍，一步一步报结果。
- * 要比两家，就开两条对话各跑各的（页面上的「两家对比」）。
+ * 要比两家，就开两条对话各跑各的（页面上的「E2B 对比 Sprites」）。
  * 步骤由这个服务执行（要用服务商的钥匙，不能放进沙箱）；同目录其余脚本放进机器里跑。
  */
 import { readFile, stat } from 'node:fs/promises'
@@ -15,6 +15,7 @@ import type { Box } from './box.server'
 type Outcome = { state: 'ok' | 'warn' | 'bad' | 'info'; text: string }
 export interface Step {
   title: string
+  group?: DrillRow['group']
   /** notes 在各步之间传东西 */
   run: (box: Box, notes: Record<string, any>) => Promise<Outcome>
 }
@@ -37,8 +38,9 @@ export async function runSteps(
   signal: AbortSignal,
   onRows: (rows: Array<DrillRow>) => void,
 ): Promise<Array<DrillRow>> {
-  const rows: Array<DrillRow> = ['准备好机器', ...steps.map(({ title }) => title)].map((title) => ({
+  const rows: Array<DrillRow> = [{ title: '准备好机器' }, ...steps].map(({ title, group }: Pick<Step, 'title' | 'group'>) => ({
     title,
+    ...(group ? { group } : {}),
     state: 'waiting',
     text: '',
   }))

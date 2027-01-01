@@ -40,8 +40,9 @@
 - **「我的电脑」**（2026-12-31）：家目录才是系统本身，机器是无状态的消耗品，几条对话共用。尽量简单，存储接口和 Archil 对齐。
 - **接 Archil**（2026-12-31）：放在 E2B 左边，沙箱和家目录盘都用它的，E2B 和 Sprites 保留。用的是免费档，主人没有同意付费。
 - **E2B 上用 JuiceFS 加 R2 复刻同一套**（2026-12-31），重点是家目录的挂载。要新注册、付费或开公网地址的办法先问主人。
-- **前后对比**（2026-12-31）：s3fs 当「之前」，JuiceFS 和 Archil 当「之后」，要能给别人当场演示。只演示真机上真的有差别的。
-  主人原话是把以前的实现也换成 s3fs。普通对话**还没换**，因为会明显变差（见「前后对比」），在等主人定。
+- **s3fs 对比 JuiceFS**（2027-01-01 改的，原来叫「前后对比」）：要能给别人当场演示，只演示真机上真的有差别的。两边必须对等：同样的机器、都挂整个 `~`、开始放同一份文件。
+  「做不对」和「慢」分开说，不能让人以为慢是 POSIX 语义造成的。
+  主人还说过把以前的实现也换成 s3fs。独立机器的对话**还没换**，因为会明显变差，在等主人定。
 - **`~` 是用户的，不是对话的**（2027-01-01）：装 Claude Code、Git、Java 这类工具就装进 `~`，换机器、换对话都能直接用。新对话默认用它，这个默认值是协调者替主人选的，主人可以改。
 - 跟主人用中文沟通。
 
@@ -65,13 +66,13 @@
   机器一直没醒；叫醒跑命令 E2B 3.1 秒、Sprites 5.0 秒，看得到睡着时的改动。
 - 定时检查（2026-12-31）：在页面上用真模型建过、提醒过、让它看过，全程没开机器。
 
-- 两家对比（2026-12-31）：命令行和页面真模型都跑完整场，中途刷新、停下也试过，结论见「两家到底差在哪」。
+- E2B 对比 Sprites（2026-12-31）：命令行和页面真模型都跑完整场，中途刷新、停下也试过，结论见「两家到底差在哪」。
 
 - 我的电脑（2026-12-31）：家目录换成 JuiceFS 加 R2。`pnpm live-computer` 整套通过，包括一边不停改文件一边随机断机 5 次，页面上用真模型也走过一遍。
 
 - Archil（2026-12-31）：`pnpm live-archil` 整套通过，页面上用真模型也走过一遍，细节见「Archil」。
 
-- 前后对比（2026-12-31）：命令行和页面真模型都跑完整场，删对话后机器、盘、R2 都清干净了。挂载拆出工具以后，`pnpm live e2b` 又全部通过，Sprites 这次没有重跑。
+- s3fs 对比 JuiceFS（2027-01-01 两边都改成整个 `~`）：命令行和页面真模型都跑完整场，删对话后机器、盘、R2 都清干净了。挂载拆出工具以后，`pnpm live e2b` 又全部通过，Sprites 这次没有重跑。
 
 - 工具跟着 `~` 走（2027-01-01）：页面上用真模型装了 Git、Java、Claude Code，断掉机器后在另一条对话里直接用，再换到 Sprites 上编译运行了 Java。
   登录 Claude Code 只走到它的欢迎页，没有用真账号登录过。
@@ -104,7 +105,7 @@ src/store/r2.server.ts            R2 的读写，以及给机器签短期钥匙
 src/store/fixed-store.server.ts   人设和记忆的正本
 src/store/work-store.server.ts    工作文件：页面直接看和改、存档的副本、写入和断开的记录
 src/machines/mounts.server.ts     把 R2 挂到机器上、核对、重新挂、等传完
-src/machines/mount-tool.server.ts 挂载工具的接口；rclone.server.ts 平时用，s3fs.server.ts（版本在 s3fs.lock）只有前后对比用
+src/machines/mount-tool.server.ts 挂载工具的接口；rclone.server.ts 平时用，s3fs.server.ts（版本在 s3fs.lock）只有挂法对比用
 src/machines/providers.server.ts  两家的配置，加一家从这里开始
 src/machines/machines.server.ts   一条对话在每家一台机器；发现断了、换新机器、接着挂；存档、预览
 src/machines/sprites.server.ts    官方 Sprites 包的补丁，见下
@@ -112,6 +113,7 @@ src/machines/preview-proxy.server.ts  预览转发
 src/drills/                       对比任务：能对这条对话的机器做的动作、按步骤跑
 src/disks/disk.ts                 盘的接口，照 Archil
 src/disks/juicefs-disk.server.ts  盘的实现：JuiceFS 加 R2（E2B、Sprites）；机器里跑的是 juicefs.py
+src/disks/s3fs-disk.server.ts     盘的实现：s3fs 直接挂 R2，只给挂法对比用
 src/disks/archil-disk.server.ts   盘的实现：Archil 的盘，开新机器前把家目录腾出来
 src/machines/archil.server.ts     Archil 的沙箱，接成 SandboxProvider；人设和记忆的副本
 src/machines/home-tools.server.ts 软件怎么装进家目录、数一遍装了什么
@@ -180,17 +182,18 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
   但电脑里的 agent 本来就能读家目录，提示词只是要求它别打印、别外传，真正的关口是跑命令前的批准。
 - 没做的：退回某个旧版本（删掉的文件在 `/opt/lab/home/volume/.trash` 里留两天，要用 root 去拿）；页面上删掉整个家目录。对比任务会弄断机器，不许在电脑上跑。
 
-## 前后对比
+## s3fs 对比 JuiceFS
 
-- 「前后对比」按键：`createMountComparison` 建两条对话，同一家机器，`threads.mount` 分别是 `s3fs` 和 `juicefs`，打开就自己跑 `/posix-check`。结果表在 README。
-- 两边都是自己的机器。JuiceFS 那边是一台单独的「电脑」加一块叫 `trial-<对话>` 的临时盘，不碰主人真的家目录，所以能放心断机；
-  `computer` 是 true 但不共用，代码里用 `sharesMachine()` 区分。删对话时连盘一起删。
-- 步骤在 `skills/posix-check/scripts/drill.mjs`，在机器里干活的是 `check.py`，都不知道自己在哪一边。
+- 按键走 `createMountComparison`：建两条对话，同一家机器，`threads.mount` 分别是 `s3fs` 和 `juicefs`，打开就自己跑 `/posix-check`。结果表在 README。
+- 两边都是 `computerService` 加一块叫 `trial-<对话>` 的临时盘，只有盘的实现不同（`s3fs-disk.server.ts`、`juicefs-disk.server.ts`，共用的在 `common.server.ts`）。
+  不碰主人真的家目录，所以能放心断机；`computer` 是 true 但不共用，代码里用 `sharesMachine()` 区分。删对话时连盘一起删。
+- 步骤在 `skills/posix-check/scripts/drill.mjs`，在机器里干活的是 `check.py`，都不知道自己在哪一边。开始时放的文件是固定种子生成的，
+  算一个内容指纹，断机换机器后再算一次：改名停在一半时内容也没丢，只是分在两个文件夹。
 - Archil 没有放进按键：断机会动到主人真的电脑，也费每月 1 小时的免费额度。单独在它上面跑过一遍类似的操作（不断机）：硬链接、SQLite、Git、npm、文件锁都正常。
 - **s3fs 的参数已经调到它最好**，别冤枉它：`nomixupload` 不加的话给大文件追加会报 EIO（R2 要求分段一样大）；`compat_dir` 不加看不到页面建的目录；
   开缓存、加并发都试过，没有变快。新建一个小文件它要发 11 个请求，慢在这里。
 - 系统自带的 s3fs 1.90 要列整个桶，过不了只能动一个目录的短期钥匙，所以用 conda-forge 的 1.97。空目录要先放一个标记（`needsMarker`）才挂得上。
-- **普通对话换成 s3fs 会怎样**（真机，同一家 E2B）：
+- **独立机器的对话换成 s3fs 会怎样**（真机，同一家 E2B）：
   - 写 30 个小文件 34 秒，现在的 rclone 0.6 秒；Git 提交 3 次 rclone 17 秒，s3fs 30 秒做不完；npm 装 express rclone 38 秒，s3fs 60 秒做不完。
   - 文件夹里套着文件夹时 `mv` 必报错（5 次都是 `Directory not empty`），文件过去了，留下空的旧文件夹。`pnpm live e2b s3fs` 就停在这一步。
   - 老文件：rclone 存的软链接会变成 `.rclonelink` 普通文件，脚本没有执行权限。页面改的文件，机器最多晚 5 秒看到。
@@ -253,7 +256,7 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 
 自带的盘不算差别：两家睡着再醒都在，删了都没。跨机器、跨两家要用的文件放 R2。
 
-- 「两家对比」按键：`createComparison` 一次建两条对话，`threads.pair_id` 相同。页面看到成对的就左右并排（网址带 `solo` 只看一条），
+- 「E2B 对比 Sprites」按键：`createComparison` 一次建两条对话，`threads.pair_id` 相同。页面看到成对的就左右并排（网址带 `solo` 只看一条），
   空的成对对话一打开就自己发出 `/personal-assistant`（`COMPARE`，在 `lib/types.ts`）。这两条里跑 `run_drill` 不用再批准，别的操作照旧。
 - **一条对话只用自己那台机器**，不在一条对话里同时跑两家，这是用户定的。
 - 步骤写在 `skills/personal-assistant/scripts/drill.mjs`，由**后端**执行（`run_drill`，`src/drills/`），因为要用服务商的钥匙；

@@ -19,32 +19,30 @@ const timed = (title, what, slow, done) => ({
   },
 })
 
-/** 给一个时限，到了没做完就算没做完，不说它不会 */
+/** 给一个时限，到了没做完就算太慢，不说它不会 */
 const limited = (title, what, slow, done) => ({
   title,
   async run(box, notes) {
     const { finished, seconds, error } = await check(box, notes, what)
     if (error) return { state: 'bad', text: `做不了：${error}` }
-    return finished ? { state: seconds > slow ? 'warn' : 'ok', text: `${secs(seconds)}${done}` } : { state: 'bad', text: '30 秒没做完，停掉了' }
+    return finished ? { state: seconds > slow ? 'warn' : 'ok', text: `${secs(seconds)}${done}` } : { state: 'warn', text: '太慢，30 秒没做完，停掉了' }
   },
 })
 
 export const steps = [
   {
-    ...timed('新建 15 个小文件，再读一遍', 'files', 5, '，都对'),
+    title: '往 ~ 里放同一份文件：40 张照片、50 MB 日志',
     async run(box, notes) {
       await put(box)
-      // 每次用新的文件夹，跑完不删：改到一半是什么样，可以打开看
-      const time = new Date().toLocaleTimeString('zh-CN', { hour12: false }).replaceAll(':', '')
-      notes.folder = `${box.root()}/posix-${time}`
-      return timed('', 'files', 5, '，都对').run(box, notes)
+      // 两边是同一个路径。再跑一遍就换一个文件夹，跑完不删：改到一半是什么样，可以打开看
+      notes.folder = await box.run(`cd ${box.root()}; d=demo; n=2; while [ -e $d ]; do d=demo-$n; n=$((n+1)); done; echo $PWD/$d`)
+      const { right, seconds, error, fingerprint } = await check(box, notes, 'start')
+      if (!right) throw new Error(`没放好：${error ?? ''}`)
+      notes.fingerprint = fingerprint
+      return { state: 'info', text: `${notes.folder.replace(box.root(), '~')}，用了 ${secs(seconds)}，内容指纹 ${fingerprint}` }
     },
   },
-  timed('给一个文件起第二个名字（硬链接）', 'link', 5, '，改一边，另一边也变'),
-  timed('往 50 MB 的日志末尾加 5 行，每行都落盘', 'append', 3, ''),
-  timed('SQLite 记 10 笔账', 'database', 5, '，一笔不少'),
-  limited('Git 提交 3 次，最多等 30 秒', 'git', 10, '提交完'),
-  limited('npm 装 express，最多等 30 秒', 'npm', 20, '装好'),
+  { group: { title: '做不做得对' }, ...timed('给一个文件起第二个名字（硬链接）', 'link', 5, '，改一边，另一边也变') },
   {
     title: '权限、软链接、同一台机器上的文件锁',
     async run(box, notes) {
@@ -54,10 +52,8 @@ export const steps = [
     },
   },
   {
-    title: '给 40 个文件的文件夹改名，10 秒后断机，换一台看',
+    title: '给 40 张照片的文件夹改名，10 秒后断机，换一台看',
     async run(box, notes) {
-      const { right, error } = await check(box, notes, 'prepare')
-      if (!right) throw new Error(`没准备好：${error ?? ''}`)
       await box.run(`rm -f /tmp/posix-*; setsid nohup ${as(box, `exec python3 /opt/drill/check.py ${notes.folder} rename`)} >/dev/null 2>&1 </dev/null &`)
       for (let i = 0; (await box.run('[ -e /tmp/posix-started ] && echo 开始了 || true')) === ''; i++) {
         if (i > 60) throw new Error('账一直记不上，没开始改名')
@@ -71,10 +67,17 @@ export const steps = [
       notes.after = await check(box, notes, 'after')
       const { old, new: now } = notes.after
       if (notes.after.error) return { state: 'bad', text: `换机器后打不开：${notes.after.error}` }
-      if (now === 40 && old === null) return { state: 'ok', text: `${renamed ? `${secs(Number(renamed))}就改完了，` : ''}40 个都在新名字下` }
-      if (old === 40 && now === null) return { state: 'ok', text: '没改成，40 个都还在老名字下' }
-      return { state: 'bad', text: `停在一半：老文件夹 ${old ?? 0} 个，新文件夹 ${now ?? 0} 个` }
+      if (now === 40 && old === null) return { state: 'ok', text: `${renamed ? `${secs(Number(renamed))}就改完了，` : ''}40 张都在新名字下` }
+      if (old === 40 && now === null) return { state: 'ok', text: '没改成，40 张都还在老名字下' }
+      return { state: 'bad', text: `停在一半：老文件夹 ${old ?? 0} 张，新文件夹 ${now ?? 0} 张` }
     },
+  },
+  {
+    title: '新机器挂回来的，还是原来那份吗',
+    run: async (_, { fingerprint, after }) =>
+      after.fingerprint === fingerprint
+        ? { state: 'ok', text: `是，内容指纹还是 ${fingerprint}` }
+        : { state: 'bad', text: `开始时放的文件内容变了：${fingerprint} 变成 ${after.fingerprint}` },
   },
   {
     title: '断机那一刻正在记的账（SQLite）',
@@ -86,4 +89,12 @@ export const steps = [
         : { state: 'ok', text: `账本没坏，断之前记的 ${before} 笔都在` }
     },
   },
+  {
+    group: { title: '快不快', note: '这一组不是对错。s3fs 每次关文件、落盘都等 R2 存好才往下走；JuiceFS 先写在机器上，几秒内再传。' },
+    ...timed('新建 15 个小文件，再读一遍', 'files', 5, '，都对'),
+  },
+  timed('往 50 MB 的日志末尾加 5 行，每行都落盘', 'append', 3, ''),
+  timed('SQLite 记 10 笔账', 'database', 5, '，一笔不少'),
+  limited('Git 提交 3 次，最多等 30 秒', 'git', 10, '提交完'),
+  limited('npm 装 express，最多等 30 秒', 'npm', 20, '装好'),
 ]

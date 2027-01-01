@@ -7,12 +7,14 @@ export const LAB = '/opt/lab'
 export const KEY_HOURS = 24
 
 export interface MountedFolder {
-  id: 'work' | 'store'
+  id: 'work' | 'store' | 'home'
   /** 桶里的目录 */
   prefix: string
   /** 机器里的位置 */
   at: string
   write: boolean
+  /** 只有这台机器会写：目录缓存不用很快过期 */
+  alone?: boolean
 }
 
 export interface MountTool {

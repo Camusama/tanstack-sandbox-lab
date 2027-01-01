@@ -8,6 +8,7 @@ import type { ProviderInfo, Thread } from '../lib/types'
 import { interruptMachine } from '../server/functions'
 import { Code, InfoButton, Source } from './InfoButton'
 import { Button, ErrorNote } from './ui'
+import { MountInfo } from './MountInfo'
 import { EventLog } from './Work'
 
 /** 从 archil.server.ts 和 archil-disk.server.ts 里摘出来的，同上 */
@@ -126,24 +127,24 @@ export function HomeSection({
   return (
     <section className="space-y-3 p-4">
       <h2 className="flex items-center gap-1 font-medium">
-        家目录 <HomeInfo disk={work?.disk} archil={archil} />
+        家目录 {thread.mount ? <MountInfo mount={thread.mount} /> : <HomeInfo disk={work?.disk} archil={archil} />}
       </h2>
       <div className="space-y-1 text-[13px]">
         <div className="flex items-start gap-2.5 rounded-md border border-line px-3 py-2">
           <HardDrive size={16} aria-hidden className="mt-0.5 shrink-0 text-muted" />
           <div className="min-w-0">
             <p>
-              <code className="font-mono">{HOME_DIR}</code>，这是你的，不属于哪条对话或哪台机器
+              <code className="font-mono">{HOME_DIR}</code>，{thread.mount ? '这条对话对比用的，临时的' : '这是你的，不属于哪条对话或哪台机器'}
             </p>
             <p className="text-xs text-muted">
-              {archil ? 'Archil 的盘' : 'JuiceFS 挂的 R2，盘'} {work?.disk}
+              {archil ? 'Archil 的盘' : `${thread.mount === 's3fs' ? 's3fs' : 'JuiceFS'} 挂的 R2，盘`} {work?.disk}
             </p>
           </div>
         </div>
         <p className="flex items-center gap-2.5 px-3 text-xs text-muted">
           <ArrowDownUp size={14} aria-hidden className="shrink-0" />
           <span>
-            一直挂着，写进去{archil ? '约一秒' : '几秒'}就存好；换机器时挂上同一块
+            一直挂着，{thread.mount === 's3fs' ? '文件写完关上时就存好' : `写进去${archil ? '约一秒' : '几秒'}就存好`}；换机器时挂上同一块
           </span>
         </p>
         <div className="flex items-start gap-2.5 rounded-md border border-line px-3 py-2">
@@ -156,7 +157,7 @@ export function HomeSection({
           </div>
         </div>
       </div>
-      <div className="text-[13px]">
+      {!thread.mount && <div className="text-[13px]">
         <h3 className="text-xs text-muted">装在 ~ 里的软件，换机器、换对话都能直接用</h3>
         {work?.tools?.length ? (
           <ul className="mt-1 flex flex-wrap gap-1.5">
@@ -169,7 +170,7 @@ export function HomeSection({
         ) : (
           <p className="mt-1">还没有。跟它说「帮我装 Java」就行。</p>
         )}
-      </div>
+      </div>}
       <p className="text-xs text-muted">
         睡着 {COMPUTER_IDLE_HOURS} 小时没人用，就扔掉机器，家目录还在盘上。
       </p>

@@ -14,7 +14,8 @@ import { Button, ErrorNote, IconButton, ProviderDot } from './ui'
 const GROUPS: Array<{ label: string; hint: string; has: (thread: Thread) => boolean }> = [
   { label: '共用我的 ~', hint: '家目录在 R2，E2B 和 Sprites 都能挂', has: (thread) => sharesMachine(thread) && thread.provider !== 'archil' },
   { label: '共用我的 ~（Archil）', hint: '家目录在 Archil 的盘上，和上面那个不通', has: (thread) => sharesMachine(thread) && thread.provider === 'archil' },
-  { label: '独立机器', hint: '每条对话自己一台机器、一个工作区', has: (thread) => !sharesMachine(thread) },
+  { label: '对比', hint: '成对建的，各用自己的机器，不碰你的 ~', has: (thread) => thread.pairId !== null },
+  { label: '独立机器', hint: '每条对话自己一台机器、一个工作区', has: (thread) => !sharesMachine(thread) && thread.pairId === null },
 ]
 
 export function Rail({
@@ -26,7 +27,7 @@ export function Rail({
   onCompare,
 }: {
   threads: Array<Thread>
-  /** 并排看两家对比时是两条 */
+  /** 并排看E2B 对比 Sprites时是两条 */
   current: Array<string>
   creating: boolean
   onSelect: (id: string | undefined) => void
@@ -51,24 +52,22 @@ export function Rail({
         >
           <Box size={14} aria-hidden /> 开一台独立机器
         </Button>
-        <div className="flex gap-2">
           <Button
             onClick={() => onCompare('mounts')}
             disabled={creating}
-            className="flex-1 justify-center"
-            title="建两条对话，机器一样，文件一边用 s3fs 挂、一边用 JuiceFS 挂，各做一遍同样的事，中途当场断机。约 5 分钟"
+            className="w-full justify-center"
+            title="建两条对话，机器一样、都挂到 ~、开始放同一份文件，只是一边用 s3fs 挂、一边用 JuiceFS 挂。各做一遍同样的事，中途当场断机。约 4 分钟，不碰你平时的 ~"
           >
-            <Columns2 size={14} aria-hidden /> 前后对比
+            <Columns2 size={14} aria-hidden /> s3fs 对比 JuiceFS
           </Button>
           <Button
             onClick={() => onCompare('providers')}
             disabled={creating}
-            className="flex-1 justify-center"
+            className="w-full justify-center"
             title="建两条对话，E2B 和 Sprites 各跑一遍同样的任务，约 5 分钟"
           >
-            <Columns2 size={14} aria-hidden /> 两家对比
+            <Columns2 size={14} aria-hidden /> E2B 对比 Sprites
           </Button>
-        </div>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-2 pb-4">
         {GROUPS.map(({ label, hint, has }) => {

@@ -1,4 +1,4 @@
-import { HOME_DIR, STORE_MOUNT } from '../lib/types'
+import { HOME_DIR, MOUNT_LABELS, STORE_MOUNT } from '../lib/types'
 import type { StoreFile, Thread } from '../lib/types'
 import { providerInfo, providerRoot } from '../machines/providers.server'
 
@@ -7,8 +7,8 @@ export function systemPrompt(thread: Thread, store: Array<StoreFile>): string {
   /** 工作区、机器断了怎么办：两种对话说法不同，别的都一样 */
   const place = thread.mount
     ? [
-        `这条对话是「前后对比」的${thread.mount === 's3fs' ? '「之前」' : '「之后」'}那一边：工作目录 ${thread.computer ? HOME_DIR : providerRoot(thread.provider)} 用 ${thread.mount === 's3fs' ? 's3fs 把 R2 直接挂上来，一个文件就是桶里的一个对象' : 'JuiceFS 挂 R2，文件切成块存，目录和文件名单独记'}。命令默认在这里跑，路径用相对路径。`,
-        '机器是这条对话自己的，中途断了会自动换一台，重新挂上同一份文件。工具结果里有 interrupted 或 notice 就说明换过：先看已经有什么，再接着做。',
+        `这条对话是「s3fs 对比 JuiceFS」的 ${MOUNT_LABELS[thread.mount]} 那一边：一整个 ~（${HOME_DIR}）用 ${thread.mount === 's3fs' ? 's3fs 挂 R2，一个文件就是桶里的一个对象' : 'JuiceFS 挂 R2，文件切成块存，目录和文件名单独记'}。这是临时的 ~，不是用户平时那个。命令默认在这里跑，路径用相对路径。`,
+        '机器是这条对话自己的，中途断了会自动换一台，挂回同一个 ~。工具结果里有 interrupted 或 notice 就说明换过：先看已经有什么，再接着做。',
       ]
     : thread.computer
     ? [

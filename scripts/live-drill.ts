@@ -1,8 +1,8 @@
 /**
- * 命令行里跑一遍「两家对比」：两家各建一条临时对话，同时跑同一个任务，跑完连机器一起删。
+ * 命令行里跑一遍「E2B 对比 Sprites」：两家各建一条临时对话，同时跑同一个任务，跑完连机器一起删。
  * 用法：pnpm live-drill            两家都跑
  *       pnpm live-drill e2b       只跑一家
- *       pnpm live-drill mounts    跑「前后对比」：同一家，s3fs 和 JuiceFS 各一遍，加上 s3fs 或 juicefs 只跑一边
+ *       pnpm live-drill mounts    跑「s3fs 对比 JuiceFS」：同一家，s3fs 和 JuiceFS 各一遍，加上 s3fs 或 juicefs 只跑一边
  */
 import { randomUUID } from 'node:crypto'
 import { runDrill } from '../src/drills/drill.server'
@@ -10,7 +10,7 @@ import { juiceDisks } from '../src/disks/juicefs-disk.server'
 import { R2_PROVIDERS, STORE_PREFIX, TRIAL_MOUNTS } from '../src/lib/types'
 import type { ProviderId } from '../src/lib/types'
 import { computerService, trialDisk } from '../src/machines/computer.server'
-import { s3fs } from '../src/machines/s3fs.server'
+import { s3fsDisks } from '../src/disks/s3fs-disk.server'
 import { machineService } from '../src/machines/machines.server'
 import { machineMounts } from '../src/machines/mounts.server'
 import { openDatabase } from '../src/store/db.server'
@@ -42,11 +42,7 @@ if (wanted[0] === 'mounts') {
   await Promise.all(
     TRIAL_MOUNTS.filter((mount) => !wanted[1] || wanted[1] === mount).map((mount) => {
       const id = `live-${randomUUID()}`
-      if (mount === 's3fs') {
-        const on = machineService(db, work, machineMounts(config, fixedStore(bucket), { tool: s3fs }))
-        return drill(mount, 'posix-check', 'e2b', on, id, () => on.destroyAll(id))
-      }
-      const trial = computerService(db, work, juiceDisks(db, config, root), machineMounts(config, fixedStore(bucket), { workspace: false }), { key: id, disk: trialDisk(id) })
+      const trial = computerService(db, work, (mount === 's3fs' ? s3fsDisks : juiceDisks)(db, config, root), machineMounts(config, fixedStore(bucket), { workspace: false }), { key: id, disk: trialDisk(id) })
       return drill(mount, 'posix-check', 'e2b', trial.machines, id, trial.discard)
     }),
   )

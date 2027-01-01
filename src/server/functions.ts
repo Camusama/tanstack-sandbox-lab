@@ -81,7 +81,7 @@ export const createThread = createServerFn({ method: 'POST' })
     return threads.create(now && usable(now) ? now : ready, undefined, null, true)
   })
 
-/** 「两家对比」：每家建一条对话。页面打开它们时各自发出第一句话，开始跑同一个 skill */
+/** 「E2B 对比 Sprites」：每家建一条对话。页面打开它们时各自发出第一句话，开始跑同一个 skill */
 export const createComparison = createServerFn({ method: 'POST' }).handler(() => {
   const infos = R2_PROVIDERS.map(providerInfo)
   const lacking = infos.find(({ missing }) => missing)
@@ -90,13 +90,13 @@ export const createComparison = createServerFn({ method: 'POST' }).handler(() =>
   return infos.map(({ id, label }) => lab().threads.create(id, `${COMPARE.providers.title} · ${label}`, pairId))
 })
 
-/** 「前后对比」：同一家、同样的机器，只有挂文件的办法不一样 */
+/** 「s3fs 对比 JuiceFS」：同一家、同样的机器、同一个路径 ~，只有挂文件的办法不一样 */
 export const createMountComparison = createServerFn({ method: 'POST' }).handler(() => {
   const provider = R2_PROVIDERS.find((id) => !providerInfo(id).missing)
   if (!provider) throw new Error('E2B 或 Sprites 配好一家才能比')
   const pairId = randomUUID()
   return TRIAL_MOUNTS.map((mount) =>
-    lab().threads.create(provider, `${COMPARE.mounts.title} · ${MOUNT_LABELS[mount]}`, pairId, mount === 'juicefs', mount),
+    lab().threads.create(provider, `${MOUNT_LABELS[mount]} 的 ~`, pairId, true, mount),
   )
 })
 
@@ -118,7 +118,7 @@ export const deleteThread = createServerFn({ method: 'POST' })
     const { mount } = requireThread(data.threadId)
     if (await lab().persistence.stores.runs.findActiveRun!(data.threadId))
       throw new Error('这条对话正在回复，先停下再删')
-    if (mount === 'juicefs') await lab().trial(data.threadId).discard()
+    if (mount) await lab().trial(data.threadId, mount).discard()
     await lab().machines.destroyAll(data.threadId)
     await lab().work.remove(data.threadId)
     lab().watches.removeThread(data.threadId)
@@ -203,7 +203,7 @@ export const switchProvider = createServerFn({ method: 'POST' })
     const { missing, label } = providerInfo(data.provider)
     if (missing) throw new Error(`${label} 用不了：${missing}`)
     const thread = requireThread(data.threadId)
-    if (thread.mount) throw new Error('「前后对比」的两边要用同一家，不能换')
+    if (thread.mount) throw new Error('「s3fs 对比 JuiceFS」的两边要用同一家，不能换')
     if ((thread.provider === 'archil') !== (data.provider === 'archil')) {
       // Archil 的文件在它自己的盘上，另外两家的在 R2。聊到一半换过去，前面说的文件就都不见了
       if ((await lab().persistence.stores.messages!.loadThread(thread.id)).length)

@@ -190,7 +190,7 @@ export function machineTools(
       description:
         '在这条对话自己的机器上，把一个 skill 的 scripts/drill.mjs 从头走到尾：装好、当场弄断、看接不接得上，返回每一步的结果。先 load_skill 看说明，说明里写了用它才用',
       inputSchema: z.object({ skill: z.string().describe('skill 的名字') }),
-      // 按「两家对比」建的对话，按下去就是同意跑这个
+      // 按「E2B 对比 Sprites」建的对话，按下去就是同意跑这个
       needsApproval: needsApproval && !thread.pairId,
     }).server(async ({ skill }, context) =>
       runDrill(skill, {
