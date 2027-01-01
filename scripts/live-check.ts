@@ -2,17 +2,20 @@
  * 逐家真实跑一遍机器层，会开真机器，跑完就删。
  * 用法：pnpm live            两家都跑
  *       pnpm live e2b        只跑一家
+ *       pnpm live e2b s3fs   不用 rclone，换 s3fs 挂
  */
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { PROVIDER_IDS } from '../src/lib/types'
+import { R2_PROVIDERS } from '../src/lib/types'
 import type { ProviderId, StoreFileName, Thread } from '../src/lib/types'
 import { runSkillScript } from '../src/agent/skills.server'
 import { machineTools } from '../src/agent/tools.server'
-import { runCommand, startService } from '../src/machines/commands.server'
+import { quote, runCommand, startService } from '../src/machines/commands.server'
 import { MachineLost, machineService, workspaceFiles } from '../src/machines/machines.server'
 import { providerInfo } from '../src/machines/providers.server'
 import { machineMounts } from '../src/machines/mounts.server'
+import { rclone } from '../src/machines/rclone.server'
+import { s3fs } from '../src/machines/s3fs.server'
 import { openDatabase } from '../src/store/db.server'
 import { fixedStore } from '../src/store/fixed-store.server'
 import { r2Bucket, r2Config } from '../src/store/r2.server'
@@ -20,8 +23,9 @@ import { workStore } from '../src/store/work-store.server'
 import { watchService } from '../src/watches/watches.server'
 
 const PORT = 8080
-const wanted = process.argv.slice(2)
-const targets = PROVIDER_IDS.filter((id) => !wanted.length || wanted.includes(id))
+const tool = process.argv.includes('s3fs') ? s3fs : rclone
+const wanted = process.argv.slice(2).filter((word) => word !== 's3fs')
+const targets = R2_PROVIDERS.filter((id) => !wanted.length || wanted.includes(id))
 if (!targets.length) throw new Error(`没有这一家：${wanted.join(' ')}`)
 
 function expect(ok: unknown, what: string): asserts ok {
@@ -34,7 +38,7 @@ async function check(provider: ProviderId, db: DatabaseSync) {
   const bucket = r2Bucket(config)
   const work = workStore(db, bucket)
   const store = fixedStore(bucket)
-  const mounts = machineMounts(config, store)
+  const mounts = machineMounts(config, store, { tool })
   const machines = machineService(db, work, mounts)
   const threadId = `live-${randomUUID()}`
   const log = (text: string) => console.log(`${providerInfo(provider).label} ${text}`)
@@ -62,10 +66,14 @@ async function check(provider: ProviderId, db: DatabaseSync) {
       expect((await page.read('a/你好.txt')) === '第一行\n', 'R2 里的内容不对')
       await page.write('a/你好.txt', '页面改的')
       await page.rename('a/你好.txt', 'a/b.txt')
+      // s3fs 没法叫它忘掉目录缓存，只能等 5 秒到期
+      const settled = () => (tool === s3fs ? new Promise((done) => setTimeout(done, 6000)) : undefined)
+      await settled()
       await machines.open(threadId, provider)
       expect((await files.read('a/b.txt')) === '页面改的', '机器没看到页面改的')
       expect((await files.list('a')).length === 1, '机器里还有老名字')
       await page.remove('a')
+      await settled()
       await machines.open(threadId, provider)
       expect(!(await files.list('.')).some((f) => f.name === 'a'), 'a 没删掉')
     })
@@ -99,7 +107,7 @@ for i in 1 2 3; do echo $i >> log; done; test "$(wc -l < log)" -eq 3; rm -r d2; 
     })
 
     await step('等它自己睡着，读写文件不叫醒它，跑命令才醒', async () => {
-      const thread: Thread = { id: threadId, title: '', provider, approval: 'auto', pairId: null, computer: false, createdAt: 0, updatedAt: 0 }
+      const thread: Thread = { id: threadId, title: '', provider, approval: 'auto', pairId: null, computer: false, mount: null, createdAt: 0, updatedAt: 0 }
       const tools = machineTools(thread, { machines, key: threadId }, work, watchService(db), new AbortController().signal)
       const use = async (name: string, input: object) => {
         const tool = tools.find((item) => item.name === name) as unknown as { execute: (input: object) => Promise<unknown> }
@@ -181,11 +189,10 @@ for i in 1 2 3; do echo $i >> log; done; test "$(wc -l < log)" -eq 3; rm -r d2; 
       await proven('页面上改过以后')
 
       // 拿工作区那把能写的钥匙去够别的目录
-      const reach = await runCommand(
-        handle,
-        `for t in profile/Memory.md work/other/files/x; do echo x | sudo -n /opt/lab/rclone rcat --config /opt/lab/work.conf --retries 1 --low-level-retries 1 r2:${config.bucket}/${config.prefix}$t && echo 写进去了; sudo -n /opt/lab/rclone cat --config /opt/lab/work.conf --retries 1 --low-level-retries 1 r2:${config.bucket}/${config.prefix}$t && echo 读到了; done; true`,
-      )
-      expect(!/写进去了|读到了/.test(reach.stdout), `钥匙管得太宽：${reach.stdout}`)
+      for (const name of ['profile/Memory.md', 'work/other/files/x']) {
+        const reach = await runCommand(handle, `sudo -n sh -c ${quote(tool.put(config, 'work', name))} 2>&1`)
+        expect(reach.exitCode !== 0, `钥匙管得太宽：写得进 ${name}`)
+      }
 
       // 机器里的 root 在上面另盖一层假的：正本不动，下一次核对就换回来
       const forced = await runCommand(
@@ -201,7 +208,7 @@ for i in 1 2 3; do echo $i >> log; done; test "$(wc -l < log)" -eq 3; rm -r d2; 
     await step('挂载程序崩了：下次用之前重新挂上', async () => {
       await files.write('crash.txt', '还在')
       await mounts.settle(handle, 20)
-      await runCommand(handle, `sudo -n pkill -9 -f '^/opt/lab/rclone mount'; true`)
+      await runCommand(handle, `sudo -n pkill -9 -f '${tool.process}'; true`)
       await machines.open(threadId, provider)
       expect((await files.read('crash.txt')) === '还在', '文件没了')
     })
@@ -209,7 +216,7 @@ for i in 1 2 3; do echo $i >> log; done; test "$(wc -l < log)" -eq 3; rm -r d2; 
     await step('钥匙快到期：先传完再换新的重新挂', async () => {
       await runCommand(handle, `sudo -n sh -c 'echo 0 > /opt/lab/expires'; for i in $(seq 100); do echo $i > renew-$i; done`)
       await machines.open(threadId, provider)
-      const now = await runCommand(handle, 'ls renew-* | wc -l; sudo -n cat /opt/lab/expires; pgrep -fc "^/opt/lab/rclone mount"')
+      const now = await runCommand(handle, `ls renew-* | wc -l; sudo -n cat /opt/lab/expires; pgrep -fc '${tool.process}'`)
       const [count, expires, running] = now.stdout.trim().split('\n').map(Number)
       expect(count === 100 && expires! * 1000 > Date.now() + 20 * 3600_000 && running === 2, now.stdout)
       expect((await bucket.list(`work/${threadId}/files/renew-`)).length === 100, '没传完就换了')

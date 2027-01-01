@@ -21,6 +21,8 @@ import { providerEntry } from './providers.server'
 export const COMPUTER = 'computer'
 export const ARCHIL_COMPUTER = 'archil'
 const DISK_NAME = 'home'
+/** 「前后对比」里 JuiceFS 那边：自己一台机器、一块临时的盘，不碰「我的电脑」 */
+export const trialDisk = (threadId: string) => `trial-${threadId}`
 
 /** 刚挂上：告诉系统家目录在这里（ssh 只认系统里登记的），让 npm -g 装进家目录，再把用户自己要起的东西起起来 */
 const SETTLE_IN = [
@@ -39,10 +41,12 @@ export function computerService(
   store: Pick<MachineMounts, 'attach'>,
   {
     key = COMPUTER,
+    disk = DISK_NAME,
     open = (id: ProviderId) => providerEntry(id).open(HOME_DIR),
     control = null,
   }: {
-    key?: typeof COMPUTER | typeof ARCHIL_COMPUTER
+    key?: string
+    disk?: string
     open?: (id: ProviderId) => SandboxProvider
     control?: Parameters<typeof machineService>[4]
   } = {},
@@ -51,8 +55,8 @@ export function computerService(
   /** 每个人就一块，第一次用时建 */
   const diskId = () =>
     (creating ??= (async () => {
-      const found = (await disks.disks.list()).find(({ name }) => name === DISK_NAME)
-      return (found ?? (await disks.disks.create({ name: DISK_NAME }))).id
+      const found = (await disks.disks.list()).find(({ name }) => name === disk)
+      return (found ?? (await disks.disks.create({ name: disk }))).id
     })())
 
   const latest = async (): Promise<WorkSave | null> => {
@@ -149,6 +153,14 @@ export function computerService(
 
   return {
     machines,
+
+    /** 连机器带盘一起删，里面的东西就没有了。只给临时的盘用 */
+    async discard() {
+      if (disk === DISK_NAME) throw new Error('「我的电脑」的家目录不能这样删')
+      await machines.destroyAll(key)
+      const found = (await disks.disks.list()).find(({ name }) => name === disk)
+      if (found) await disks.disks.delete(found.id, { force: true })
+    },
 
     /** 页面上看的：是哪块盘、断过没有 */
     state: async (): Promise<WorkState> => ({

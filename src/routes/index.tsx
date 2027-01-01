@@ -3,12 +3,14 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { Chat } from '../components/Chat'
+import { MountInfo } from '../components/MountInfo'
 import { Rail } from '../components/Rail'
 import { SidePanel } from '../components/SidePanel'
 import { Button, ErrorNote, ProviderDot } from '../components/ui'
 import { providersQuery, threadsQuery } from '../lib/queries'
-import { PROVIDER_IDS } from '../lib/types'
-import { createComparison, createThread } from '../server/functions'
+import { MOUNT_LABELS, PROVIDER_IDS, TRIAL_MOUNTS } from '../lib/types'
+import type { Thread } from '../lib/types'
+import { createComparison, createMountComparison, createThread } from '../server/functions'
 
 export const Route = createFileRoute('/')({
   validateSearch: z.object({
@@ -18,6 +20,9 @@ export const Route = createFileRoute('/')({
   }),
   component: Workbench,
 })
+
+/** 并排时的先后：前后对比是「之前」在左，两家对比照服务商的顺序 */
+const place = ({ mount, provider }: Thread) => (mount ? TRIAL_MOUNTS.indexOf(mount) : PROVIDER_IDS.indexOf(provider))
 
 const LABELS = { archil: 'Archil', e2b: 'E2B', sprites: 'Sprites' }
 
@@ -49,7 +54,7 @@ function Workbench() {
   })
 
   const compare = useMutation({
-    mutationFn: () => createComparison(),
+    mutationFn: (kind: 'providers' | 'mounts') => (kind === 'mounts' ? createMountComparison() : createComparison()),
     onSuccess: async ([first]) => {
       await client.invalidateQueries({ queryKey: threadsQuery.queryKey })
       select(first?.id)
@@ -59,7 +64,7 @@ function Workbench() {
   const thread = threads.data?.find((item) => item.id === selected) ?? threads.data?.[0]
   const pair = !thread?.pairId || solo
     ? []
-    : PROVIDER_IDS.flatMap((id) => threads.data!.filter((item) => item.pairId === thread.pairId && item.provider === id))
+    : threads.data!.filter((item) => item.pairId === thread.pairId).toSorted((a, b) => place(a) - place(b))
   const both = pair.length === 2
   const on = (id: string) => (view === id ? 'flex' : 'hidden lg:flex')
 
@@ -87,7 +92,7 @@ function Workbench() {
             current={both ? pair.map(({ id }) => id) : thread ? [thread.id] : []}
             onSelect={(id) => select(id)}
             onCreate={(computer = false) => create.mutate(computer)}
-            onCompare={() => compare.mutate()}
+            onCompare={(kind) => compare.mutate(kind)}
             creating={create.isPending || compare.isPending}
           />
         </div>
@@ -96,11 +101,12 @@ function Workbench() {
           {both ? (
             <div className="grid min-h-0 flex-1 grid-rows-2 divide-y divide-line lg:grid-cols-2 lg:grid-rows-1 lg:divide-x lg:divide-y-0">
               {pair.map((item) => (
-                <section key={item.id} aria-label={LABELS[item.provider]} className="flex min-h-0 min-w-0 flex-col">
+                <section key={item.id} aria-label={item.mount ? MOUNT_LABELS[item.mount] : LABELS[item.provider]} className="flex min-h-0 min-w-0 flex-col">
                   <header className="flex items-center justify-between border-b border-line px-4 py-2">
                     <span className="flex items-center gap-2 font-medium">
                       <ProviderDot provider={item.provider} />
-                      {LABELS[item.provider]}
+                      {item.mount ? MOUNT_LABELS[item.mount] : LABELS[item.provider]}
+                      {item.mount && <MountInfo mount={item.mount} />}
                     </span>
                     <button type="button" className="text-[13px] text-muted hover:text-ink" onClick={() => select(item.id, true)}>
                       单独看，带机器面板

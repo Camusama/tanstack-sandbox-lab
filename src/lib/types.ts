@@ -8,6 +8,9 @@ export const R2_PROVIDERS = ['e2b', 'sprites'] as const satisfies ReadonlyArray<
 export const APPROVAL_MODES = ['ask', 'auto'] as const
 export type ApprovalMode = (typeof APPROVAL_MODES)[number]
 
+export const TRIAL_MOUNTS = ['s3fs', 'juicefs'] as const
+export type TrialMount = (typeof TRIAL_MOUNTS)[number]
+
 export interface Thread {
   id: string
   title: string
@@ -17,6 +20,8 @@ export interface Thread {
   pairId: string | null
   /** 用「我的电脑」：和别的这类对话共用一台机器和一个家目录。平时是 false，每条对话一台。Archil 上的都是这种 */
   computer: boolean
+  /** 「前后对比」里这一边的文件怎么挂：s3fs 是之前，juicefs 是之后。平时是 null */
+  mount: TrialMount | null
   createdAt: number
   updatedAt: number
 }
@@ -80,6 +85,9 @@ export interface SkillInfo {
   blocked: Record<ProviderId, string>
 }
 
+/** 这条对话的机器是不是和别的对话共用的 */
+export const sharesMachine = ({ computer, mount }: Pick<Thread, 'computer' | 'mount'>) => computer && !mount
+
 /** 对比用的 skill 会把机器弄断、退回存档，只能在自己有一台机器的对话里跑 */
 export const ownMachineOnly = ({ scripts }: Pick<SkillInfo, 'scripts'>) => scripts.includes('scripts/drill.mjs')
 export const OWN_MACHINE = '它会把机器弄断，不能在共用的「我的电脑」上跑，换一条普通对话再用'
@@ -107,8 +115,12 @@ export interface DrillRow {
   text: string
 }
 
-/** 「两家对比」建好两条对话后，各自发的第一句话 */
-export const COMPARE = { title: '7×24 小时助手', message: '/personal-assistant' }
+/** 对比建好两条对话后，各自发的第一句话。providers 是「两家对比」，mounts 是「前后对比」 */
+export const COMPARE = {
+  providers: { title: '7×24 小时助手', message: '/personal-assistant' },
+  mounts: { title: '家目录', message: '/posix-check' },
+}
+export const MOUNT_LABELS: Record<TrialMount, string> = { s3fs: '之前：s3fs', juicefs: '之后：JuiceFS' }
 
 /** 消息开头的 `/名字`，点名用哪个 skill */
 export const SLASH = /^\/([a-z0-9-]*)(?=\s|$)/

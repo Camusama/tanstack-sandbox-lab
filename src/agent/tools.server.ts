@@ -7,7 +7,7 @@ import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { createResourceTool } from '@tanstack/ai-skills'
 import { z } from 'zod'
 import { runDrill } from '../drills/drill.server'
-import { WATCH_MINUTES } from '../lib/types'
+import { sharesMachine, WATCH_MINUTES } from '../lib/types'
 import type { Thread } from '../lib/types'
 import { clip, MAX_TIMEOUT_S, runCommand, startService } from '../machines/commands.server'
 import { describeRecovery, MachineLost, workspaceFiles } from '../machines/machines.server'
@@ -185,7 +185,7 @@ export function machineTools(
     ),
 
     // 对比任务会把机器弄断、退回存档，不能拿共用的电脑来试
-    ...(computer ? [] : [toolDefinition({
+    ...(sharesMachine(thread) ? [] : [toolDefinition({
       name: 'run_drill',
       description:
         '在这条对话自己的机器上，把一个 skill 的 scripts/drill.mjs 从头走到尾：装好、当场弄断、看接不接得上，返回每一步的结果。先 load_skill 看说明，说明里写了用它才用',

@@ -24,6 +24,7 @@ test('每个 skill 都读得到，分得清要不要机器', async () => {
       resources: [],
       needsModel: false,
     },
+    { name: 'posix-check', scripts: ['scripts/check.py', 'scripts/drill.mjs'], resources: [], needsModel: false },
   ])
 })
 
@@ -44,7 +45,7 @@ test('斜杠只认消息开头的完整名字', () => {
 
 test('没存大模型钥匙的那家，要调模型的 skill 不提供，点名了就说明原因', async () => {
   vi.mocked(hasModelKey).mockReturnValue(false)
-  const { source, order } = await skillsFor({ provider: 'e2b', computer: false }, '/doc-digest 资料')
+  const { source, order } = await skillsFor({ provider: 'e2b', computer: false, mount: null }, '/doc-digest 资料')
   expect((await source.list()).map(({ name }) => name)).toEqual(['meeting-minutes'])
   expect(order[0]).toContain('现在不能用')
 })

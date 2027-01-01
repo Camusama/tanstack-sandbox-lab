@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bell, Check, Columns2, Monitor, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { threadsQuery } from '../lib/queries'
+import { sharesMachine } from '../lib/types'
 import type { Thread } from '../lib/types'
 import { deleteThread, renameThread } from '../server/functions'
 import { SettingsButton } from './Settings'
@@ -24,7 +25,7 @@ export function Rail({
   onSelect: (id: string | undefined) => void
   /** computer：用「我的电脑」，不单独配一台机器 */
   onCreate: (computer?: boolean) => void
-  onCompare: () => void
+  onCompare: (kind: 'providers' | 'mounts') => void
 }) {
   return (
     <>
@@ -43,14 +44,24 @@ export function Rail({
         >
           <Monitor size={14} aria-hidden /> 在我的电脑上开对话
         </Button>
-        <Button
-          onClick={onCompare}
-          disabled={creating}
-          className="w-full justify-center"
-          title="建两条对话，E2B 和 Sprites 各跑一遍同样的任务，约 5 分钟"
-        >
-          <Columns2 size={14} aria-hidden /> 两家对比
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            onClick={() => onCompare('mounts')}
+            disabled={creating}
+            className="flex-1 justify-center"
+            title="建两条对话，机器一样，文件一边用 s3fs 挂、一边用 JuiceFS 挂，各做一遍同样的事，中途当场断机。约 5 分钟"
+          >
+            <Columns2 size={14} aria-hidden /> 前后对比
+          </Button>
+          <Button
+            onClick={() => onCompare('providers')}
+            disabled={creating}
+            className="flex-1 justify-center"
+            title="建两条对话，E2B 和 Sprites 各跑一遍同样的任务，约 5 分钟"
+          >
+            <Columns2 size={14} aria-hidden /> 两家对比
+          </Button>
+        </div>
       </div>
       <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
         {threads.map((thread) => (
@@ -129,7 +140,7 @@ function ThreadRow({
     return (
       <li className="space-y-2 rounded-md bg-panel p-3">
         <p className="text-[13px]">
-          {thread.computer
+          {sharesMachine(thread)
             ? `删掉「${thread.title}」？只删聊天记录，我的电脑和里面的文件都不动。`
             : `删掉「${thread.title}」，连同它的机器，还有 R2 里的工作文件？删了找不回来。`}
         </p>
@@ -157,7 +168,7 @@ function ThreadRow({
       >
         <ProviderDot provider={thread.provider} />
         <span className={`truncate ${active ? 'font-medium' : ''}`}>{thread.title}</span>
-        {thread.computer && <Monitor size={13} aria-label="用我的电脑" className="shrink-0 text-muted" />}
+        {sharesMachine(thread) && <Monitor size={13} aria-label="用我的电脑" className="shrink-0 text-muted" />}
         {unseen > 0 && <Bell size={13} aria-label={`${unseen} 条定时检查的提醒`} className="shrink-0 text-warn" />}
       </button>
       <span

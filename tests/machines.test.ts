@@ -133,7 +133,7 @@ test('机器睡着或还没开，文件工具直接对 R2，不开也不叫醒�
   const db = openDatabase(':memory:')
   const machines = service(db)
   const work = workStore(db, bucket)
-  const thread = { id: 't1', title: '', provider: 'e2b', approval: 'auto', pairId: null, computer: false, createdAt: 0, updatedAt: 0 } as const
+  const thread = { id: 't1', title: '', provider: 'e2b', approval: 'auto', pairId: null, computer: false, mount: null, createdAt: 0, updatedAt: 0 } as const
   const tools = machineTools(thread, { machines, key: 't1' }, work, watchService(db), new AbortController().signal)
   const use = (name: string, input: object) => {
     const tool = tools.find((item) => item.name === name) as unknown as { execute: (input: object) => Promise<unknown> }

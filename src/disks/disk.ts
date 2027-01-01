@@ -27,7 +27,8 @@ export interface DiskClient {
     create: (request: { name: string }) => Promise<Disk>
     get: (id: string) => Promise<Disk>
     list: () => Promise<Array<Disk>>
-    delete: (id: string) => Promise<void>
+    /** force：还记在机器上也删。只在那台机器确实没了时用 */
+    delete: (id: string, options?: { force?: boolean }) => Promise<void>
   }
   /** 把盘挂到机器的一个目录。已经挂好了就什么也不做，返回 false。同一时间只能挂在一台上 */
   mount: (handle: SandboxHandle, diskId: string, mountpoint: string, options?: MountOptions) => Promise<boolean>

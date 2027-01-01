@@ -144,7 +144,7 @@ test('电脑上的文件只经过机器读写，不进 R2 的工作文件；也�
   const bucket = memoryBucket()
   const work = workStore(db, bucket)
   const { machines } = service(db, work)
-  const thread: Thread = { id: 't1', title: '', provider: 'e2b', approval: 'auto', pairId: null, computer: true, createdAt: 0, updatedAt: 0 }
+  const thread: Thread = { id: 't1', title: '', provider: 'e2b', approval: 'auto', pairId: null, computer: true, mount: null, createdAt: 0, updatedAt: 0 }
   const tools = machineTools(thread, { machines, key: COMPUTER }, work, watchService(db), new AbortController().signal)
   const run = (name: string, input: object) =>
     (tools.find((tool) => tool.name === name) as unknown as { execute: (input: object) => Promise<unknown> }).execute(input)

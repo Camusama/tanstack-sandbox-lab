@@ -10,7 +10,7 @@ import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { filter } from '@tanstack/ai-skills'
 import type { SkillSource } from '@tanstack/ai-skills'
 import { skillDirectory } from '@tanstack/ai-skills/node'
-import { OWN_MACHINE, ownMachineOnly, PROVIDER_IDS, SLASH } from '../lib/types'
+import { OWN_MACHINE, ownMachineOnly, PROVIDER_IDS, sharesMachine, SLASH } from '../lib/types'
 import type { CommandResult, ProviderId, SkillInfo, SkillProgress, Thread } from '../lib/types'
 import { clip, quote, runCommand } from '../machines/commands.server'
 import { hasModelKey, modelEnv } from '../machines/model-access.server'
@@ -65,9 +65,10 @@ export async function readSkillFile(name: string, path: string): Promise<string>
 }
 
 /** 这条对话现在能用哪些，以及用户这条消息点名了哪个 */
-export async function skillsFor({ provider, computer }: Pick<Thread, 'provider' | 'computer'>, message: string) {
+export async function skillsFor(thread: Pick<Thread, 'provider' | 'computer' | 'mount'>, message: string) {
+  const { provider } = thread
   const all = (await listSkills()).map((skill) =>
-    computer && ownMachineOnly(skill) ? { ...skill, blocked: { ...skill.blocked, [provider]: OWN_MACHINE } } : skill,
+    sharesMachine(thread) && ownMachineOnly(skill) ? { ...skill, blocked: { ...skill.blocked, [provider]: OWN_MACHINE } } : skill,
   )
   const usable = new Set(all.filter((skill) => !skill.blocked[provider]).map(({ name }) => name))
   const name = SLASH.exec(message)?.[1]

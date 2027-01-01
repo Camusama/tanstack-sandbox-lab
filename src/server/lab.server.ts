@@ -7,13 +7,15 @@ import { threadStore } from '../store/threads.server'
 import { workStore } from '../store/work-store.server'
 import { machineService } from '../machines/machines.server'
 import { archilStore } from '../machines/archil.server'
-import { ARCHIL_COMPUTER, COMPUTER, computerService } from '../machines/computer.server'
+import { s3fs } from '../machines/s3fs.server'
+import { ARCHIL_COMPUTER, COMPUTER, computerService, trialDisk } from '../machines/computer.server'
 import { archilDisks } from '../disks/archil-disk.server'
 import { juiceDisks } from '../disks/juicefs-disk.server'
 import { machineMounts } from '../machines/mounts.server'
 import { archilConfig, providerInfo } from '../machines/providers.server'
 import { startTicking, watchService } from '../watches/watches.server'
-import type { ProviderId, Thread } from '../lib/types'
+import { sharesMachine } from '../lib/types'
+import type { Thread } from '../lib/types'
 
 function build() {
   const db = database()
@@ -24,18 +26,32 @@ function build() {
   const mounts = machineMounts(config, store)
   const watches = watchService(db)
   startTicking(watches)
-  const computer = computerService(db, work, juiceDisks(db, config, r2Bucket({ ...config, prefix: '' })), machineMounts(config, store, { workspace: false }))
+  const threads = threadStore(db)
+  const juice = juiceDisks(db, config, r2Bucket({ ...config, prefix: '' }))
+  const storeOnly = machineMounts(config, store, { workspace: false })
+  const computer = computerService(db, work, juice, storeOnly)
+  /** 「前后对比」里 JuiceFS 那边，每条对话自己一台 */
+  const trials = new Map<string, typeof computer>()
+  const trial = (threadId: string) => {
+    const known = trials.get(threadId) ?? computerService(db, work, juice, storeOnly, { key: threadId, disk: trialDisk(threadId) })
+    trials.set(threadId, known)
+    return known
+  }
   // 没填钥匙也建得出来，用到时才连
   const onArchil = () => computerService(db, work, archilDisks(archilConfig()), archilStore(store), { key: ARCHIL_COMPUTER })
   const archilComputer = providerInfo('archil').missing ? null : onArchil()
   setInterval(() => {
-    for (const each of [computer, archilComputer])
+    const own = threads.list().filter(({ mount }) => mount === 'juicefs')
+    for (const each of [computer, archilComputer, ...own.map(({ id }) => trial(id))])
       each?.tend().catch((error) => console.error('没照看好「我的电脑」', error))
   }, 60_000).unref()
   return {
     persistence: sqlitePersistence(db),
-    threads: threadStore(db),
+    threads,
     machines: machineService(db, work, mounts),
+    /** 「前后对比」里 s3fs 那边 */
+    s3fsMachines: machineService(db, work, machineMounts(config, store, { tool: s3fs })),
+    trial,
     computer,
     archilComputer,
     mounts,
@@ -57,12 +73,16 @@ export function requireThread(id: string): Thread {
 }
 
 /** 这条对话用哪台机器：平时自己一台，「我的电脑」是几条对话共用的那台 */
-export function machineOf({ id, computer, provider }: Pick<Thread, 'id' | 'computer' | 'provider'>) {
+export function machineOf(thread: Pick<Thread, 'id' | 'computer' | 'provider' | 'mount'>) {
+  const { id, computer, provider, mount } = thread
+  if (mount === 's3fs') return { machines: lab().s3fsMachines, key: id }
+  if (mount === 'juicefs') return { machines: lab().trial(id).machines, key: id }
   if (!computer) return { machines: lab().machines, key: id }
-  return { machines: computerOf(provider).machines, key: provider === 'archil' ? ARCHIL_COMPUTER : COMPUTER }
+  return { machines: computerOf(thread).machines, key: provider === 'archil' ? ARCHIL_COMPUTER : COMPUTER }
 }
 
-export function computerOf(provider: ProviderId) {
+export function computerOf({ id, provider, mount }: Pick<Thread, 'id' | 'provider' | 'mount'>) {
+  if (mount) return lab().trial(id)
   if (provider !== 'archil') return lab().computer
   const { archilComputer } = lab()
   if (!archilComputer) throw new Error(`Archil 用不了：${providerInfo('archil').missing}`)
@@ -71,7 +91,7 @@ export function computerOf(provider: ProviderId) {
 
 /** 用同一台电脑的对话，包括它自己 */
 export const sharing = (thread: Thread) =>
-  lab().threads.list().filter(({ computer, provider }) => computer && (provider === 'archil') === (thread.provider === 'archil'))
+  lab().threads.list().filter((other) => sharesMachine(other) && (other.provider === 'archil') === (thread.provider === 'archil'))
 
 /** 换机器、删机器、恢复存档之前：正在回复或等批准时不许动 */
 export async function requireIdle(threadId: string) {
@@ -83,7 +103,7 @@ export async function requireIdle(threadId: string) {
 
 /** 动机器之前。「我的电脑」是共用的，别的对话正在用也不许动 */
 export async function requireMachineIdle(thread: Thread) {
-  if (!thread.computer) return requireIdle(thread.id)
+  if (!sharesMachine(thread)) return requireIdle(thread.id)
   for (const { id, title } of sharing(thread))
     if (await lab().persistence.stores.runs.findActiveRun!(id)) throw new Error(`「${title}」正在用这台电脑，等它结束再操作`)
 }

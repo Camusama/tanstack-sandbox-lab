@@ -40,7 +40,8 @@
 - **「我的电脑」**（2026-12-31）：家目录才是系统本身，机器是无状态的消耗品，几条对话共用。尽量简单，存储接口和 Archil 对齐。
 - **接 Archil**（2026-12-31）：放在 E2B 左边，沙箱和家目录盘都用它的，E2B 和 Sprites 保留。用的是免费档，主人没有同意付费。
 - **E2B 上用 JuiceFS 加 R2 复刻同一套**（2026-12-31），重点是家目录的挂载。要新注册、付费或开公网地址的办法先问主人。
-- **下一步**（2026-12-31 定的）：普通对话的挂载换成 s3fs 当「之前」，JuiceFS 和 Archil 当「之后」，要能当场演示差别。只演示真机上真的有差别的。
+- **前后对比**（2026-12-31）：s3fs 当「之前」，JuiceFS 和 Archil 当「之后」，要能给别人当场演示。只演示真机上真的有差别的。
+  主人原话是把以前的实现也换成 s3fs。普通对话**还没换**，因为会明显变差（见「前后对比」），在等主人定。
 - 跟主人用中文沟通。
 
 ## 现在到哪一步
@@ -68,6 +69,8 @@
 - 我的电脑（2026-12-31）：家目录换成 JuiceFS 加 R2。`pnpm live-computer` 整套通过，包括一边不停改文件一边随机断机 5 次，页面上用真模型也走过一遍。
 
 - Archil（2026-12-31）：`pnpm live-archil` 整套通过，页面上用真模型也走过一遍，细节见「Archil」。
+
+- 前后对比（2026-12-31）：命令行和页面真模型都跑完整场，删对话后机器、盘、R2 都清干净了。挂载拆出工具以后，`pnpm live e2b` 又全部通过，Sprites 这次没有重跑。
 
 没验证的：
 
@@ -97,6 +100,7 @@ src/store/r2.server.ts            R2 的读写，以及给机器签短期钥匙
 src/store/fixed-store.server.ts   人设和记忆的正本
 src/store/work-store.server.ts    工作文件：页面直接看和改、存档的副本、写入和断开的记录
 src/machines/mounts.server.ts     把 R2 挂到机器上、核对、重新挂、等传完
+src/machines/mount-tool.server.ts 挂载工具的接口；rclone.server.ts 平时用，s3fs.server.ts（版本在 s3fs.lock）只有前后对比用
 src/machines/providers.server.ts  两家的配置，加一家从这里开始
 src/machines/machines.server.ts   一条对话在每家一台机器；发现断了、换新机器、接着挂；存档、预览
 src/machines/sprites.server.ts    官方 Sprites 包的补丁，见下
@@ -117,7 +121,7 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 
 桶里：`profile/` 是人设和记忆，`work/<对话>/files/` 是工作区，`work/<对话>/saves/<存档>/` 是存档的副本。
 
-- 机器里装 rclone（版本和校验值写死在 `mounts.server.ts`），开两个挂载进程，配置、缓存、日志都在 `/opt/lab`。
+- 机器里装 rclone（版本和校验值写死在 `rclone.server.ts`），开两个挂载进程，配置、缓存、日志都在 `/opt/lab`。
 - **钥匙**：主钥匙只在本机。每块盘用它在本地签一把 24 小时的短期钥匙，限定目录，`/store` 那把只读。
   机器里的 root 看得到这两把，所以安全靠的是钥匙的权限，不是靠藏。
 - **每次用机器前核对**：最上层挂载对不对、挂载进程在不在、钥匙还剩不剩一小时、是不是现在这把主钥匙签的、人设和记忆的 sha256。
@@ -163,11 +167,28 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
   但电脑里的 agent 本来就能读家目录，提示词只是要求它别打印、别外传，真正的关口是跑命令前的批准。
 - 没做的：退回某个旧版本（删掉的文件在 `/opt/lab/home/volume/.trash` 里留两天，要用 root 去拿）；页面上删掉整个家目录。对比任务会弄断机器，不许在电脑上跑。
 
+## 前后对比
+
+- 「前后对比」按键：`createMountComparison` 建两条对话，同一家机器，`threads.mount` 分别是 `s3fs` 和 `juicefs`，打开就自己跑 `/posix-check`。结果表在 README。
+- 两边都是自己的机器。JuiceFS 那边是一台单独的「电脑」加一块叫 `trial-<对话>` 的临时盘，不碰主人真的家目录，所以能放心断机；
+  `computer` 是 true 但不共用，代码里用 `sharesMachine()` 区分。删对话时连盘一起删。
+- 步骤在 `skills/posix-check/scripts/drill.mjs`，在机器里干活的是 `check.py`，都不知道自己在哪一边。
+- Archil 没有放进按键：断机会动到主人真的电脑，也费每月 1 小时的免费额度。单独在它上面跑过一遍类似的操作（不断机）：硬链接、SQLite、Git、npm、文件锁都正常。
+- **s3fs 的参数已经调到它最好**，别冤枉它：`nomixupload` 不加的话给大文件追加会报 EIO（R2 要求分段一样大）；`compat_dir` 不加看不到页面建的目录；
+  开缓存、加并发都试过，没有变快。新建一个小文件它要发 11 个请求，慢在这里。
+- 系统自带的 s3fs 1.90 要列整个桶，过不了只能动一个目录的短期钥匙，所以用 conda-forge 的 1.97。空目录要先放一个标记（`needsMarker`）才挂得上。
+- **普通对话换成 s3fs 会怎样**（真机，同一家 E2B）：
+  - 写 30 个小文件 34 秒，现在的 rclone 0.6 秒；Git 提交 3 次 rclone 17 秒，s3fs 30 秒做不完；npm 装 express rclone 38 秒，s3fs 60 秒做不完。
+  - 文件夹里套着文件夹时 `mv` 必报错（5 次都是 `Directory not empty`），文件过去了，留下空的旧文件夹。`pnpm live e2b s3fs` 就停在这一步。
+  - 老文件：rclone 存的软链接会变成 `.rclonelink` 普通文件，脚本没有执行权限。页面改的文件，机器最多晚 5 秒看到。
+  - 好处是权限真的能改，写完就在 R2。
+  - 要换的话，改 `mounts.server.ts` 里 `tool` 的默认值，再处理上面这几条。
+
 ## Archil
 
 - 选了 Archil 的对话总是「我的电脑」，几条共用一台机器和一个家目录。盘是主人在控制台建的，编号在 `.env`，
   我们只用里面的 `tanstack-sandbox-lab/home`，盘上别的东西不碰。
-- 开机时由 Archil 挂到 `/home/me`，独占写（`queueMs`）。写进去约一秒就到盘上，所以 `live: true`，没有隔一阵存一次这回事。
+- 开机时由 Archil 挂到 `/home/me`，独占写（`queueMs`）。写进去约一秒就到盘上，没有隔一阵存一次这回事。
 - 机器没有正常关就没了，写入权会留在盘上，新机器挂不上。`freeHome` 在开新机器前先停掉漏登记的，再收回已经断开的那份，只看我们这个文件夹。
 - 实测：开机约 3 秒，机器删掉到换一台能用约 3 到 4 秒；登录文件和权限、Git worktree、写到一半的 SQLite、npm 全局包、code-server 都在。
 - **免费档**：每月 1 小时机器（1 核 2 GB）、一次最多连开 30 分钟、盘最多 10 GiB，用完停用不扣费。闲 2 分钟就暂停省时间。

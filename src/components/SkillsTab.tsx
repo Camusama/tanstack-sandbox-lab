@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { skillsQuery } from '../lib/queries'
-import { OWN_MACHINE, ownMachineOnly } from '../lib/types'
+import { OWN_MACHINE, ownMachineOnly, sharesMachine } from '../lib/types'
 import type { SkillInfo, Thread } from '../lib/types'
 import { ErrorNote } from './ui'
 
@@ -12,7 +12,7 @@ export function where({ scripts, needsModel }: SkillInfo) {
 export function SkillsTab({ thread }: { thread: Thread }) {
   const { data, error } = useQuery(skillsQuery)
   const blocked = (skill: SkillInfo) =>
-    skill.blocked[thread.provider] || (thread.computer && ownMachineOnly(skill) ? OWN_MACHINE : '')
+    skill.blocked[thread.provider] || (sharesMachine(thread) && ownMachineOnly(skill) ? OWN_MACHINE : '')
   return (
     <div className="space-y-3 p-4 text-[13px]">
       <ErrorNote error={error} />

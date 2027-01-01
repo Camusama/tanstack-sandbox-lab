@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS threads (
   approval text NOT NULL,
   pair_id text,
   computer integer NOT NULL DEFAULT 0,
+  mount text,
   created_at integer NOT NULL,
   updated_at integer NOT NULL
 );

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { ApprovalMode, Checkpoint, ProviderId, Thread } from '../lib/types'
+import type { ApprovalMode, Checkpoint, ProviderId, Thread, TrialMount } from '../lib/types'
 
 const UNTITLED = '新对话'
 
@@ -12,6 +12,7 @@ const toThread = (row: Record<string, unknown>): Thread => ({
   pairId: row.pair_id === null ? null : String(row.pair_id),
   // Archil 的文件都在它那块盘上，所以总是「我的电脑」
   computer: Boolean(row.computer) || row.provider === 'archil',
+  mount: (row.mount as TrialMount | null) ?? null,
   createdAt: Number(row.created_at),
   updatedAt: Number(row.updated_at),
 })
@@ -25,12 +26,12 @@ export function threadStore(db: DatabaseSync) {
     get,
     list: (): Array<Thread> =>
       db.prepare('SELECT * FROM threads ORDER BY updated_at DESC').all().map(toThread),
-    create(provider: ProviderId, title = UNTITLED, pairId: string | null = null, computer = false): Thread {
+    create(provider: ProviderId, title = UNTITLED, pairId: string | null = null, computer = false, mount: TrialMount | null = null): Thread {
       const id = randomUUID()
       const now = Date.now()
       db.prepare(
-        `INSERT INTO threads (id, title, provider, approval, pair_id, computer, created_at, updated_at) VALUES (?, ?, ?, 'ask', ?, ?, ?, ?)`,
-      ).run(id, title, provider, pairId, Number(computer), now, now)
+        `INSERT INTO threads (id, title, provider, approval, pair_id, computer, mount, created_at, updated_at) VALUES (?, ?, ?, 'ask', ?, ?, ?, ?, ?)`,
+      ).run(id, title, provider, pairId, Number(computer), mount, now, now)
       return get(id)!
     },
     update(id: string, patch: Partial<Pick<Thread, 'title' | 'provider' | 'approval'>>) {

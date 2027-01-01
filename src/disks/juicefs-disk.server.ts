@@ -14,7 +14,7 @@ import { resolve } from 'node:path'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { serial } from '../lib/serial'
 import { quote } from '../machines/commands.server'
-import { INSTALL_FUSE } from '../machines/mounts.server'
+import { INSTALL_FUSE } from '../machines/mount-tool.server'
 import { r2Endpoint, shortKey } from '../store/r2.server'
 import type { Bucket, R2Config } from '../store/r2.server'
 import type { Disk, DiskClient } from './disk'
@@ -123,8 +123,8 @@ export function juiceDisks(db: DatabaseSync, config: R2Config, bucket: Bucket): 
       },
       get: async (id) => toDisk(row(id)),
       list: async () => db.prepare('SELECT * FROM disks ORDER BY created_at').all().map(toDisk),
-      async delete(id) {
-        if (row(id).mounted_on !== null) throw new Error('这块盘还挂着，先卸下来再删')
+      async delete(id, { force = false } = {}) {
+        if (row(id).mounted_on !== null && !force) throw new Error('这块盘还挂着，先卸下来再删')
         await bucket.remove((await bucket.list(`${volume(id)}/`)).map(({ name }) => name))
         db.prepare('DELETE FROM disks WHERE id = ?').run(id)
       },

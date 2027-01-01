@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { machineKey, threadsQuery } from '../lib/queries'
+import { MOUNT_LABELS } from '../lib/types'
 import type { ProviderId, ProviderInfo, Thread } from '../lib/types'
 import { switchProvider } from '../server/functions'
 import { FilesTab } from './FilesTab'
@@ -47,7 +48,7 @@ export function SidePanel({
                 type="button"
                 role="radio"
                 aria-checked={active}
-                disabled={Boolean(item.missing) || change.isPending}
+                disabled={Boolean(item.missing) || change.isPending || (thread.mount !== null && !active)}
                 title={item.missing || item.hint}
                 onClick={() => !active && change.mutate(item.id)}
                 className={`flex h-9 items-center justify-center gap-2 rounded-md border text-[13px] disabled:opacity-45 ${active ? 'bg-panel font-medium' : 'border-line hover:bg-panel'}`}
@@ -60,7 +61,9 @@ export function SidePanel({
           })}
         </div>
         <p className="text-xs text-muted">
-          {thread.computer && change.isPending
+          {thread.mount
+            ? `${MOUNT_LABELS[thread.mount]}。两边要用同样的机器，不能换。`
+            : thread.computer && change.isPending
             ? '正在存好家目录，再换过去…'
             : provider.missing ||
               (thread.provider === 'archil'

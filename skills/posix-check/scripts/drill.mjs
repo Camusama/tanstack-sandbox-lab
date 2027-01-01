@@ -1,0 +1,89 @@
+/** 由后端执行，不进机器。两边走同样的步骤，不许分是哪一边。box 能做什么见 src/drills/box.server.ts */
+const secs = (value) => (value < 0.95 ? `${Math.max(value, 0.01).toFixed(2)} 秒` : `${value.toFixed(value < 10 ? 1 : 0)} 秒`)
+
+/** 用机器的普通用户跑，和平时一样 */
+const as = (box, tail) => `runuser -u "$(stat -c %U ${box.root()})" -- bash -lc '${tail}'`
+const check = async (box, notes, what) => JSON.parse((await box.run(as(box, `python3 /opt/drill/check.py ${notes.folder} ${what}`), 400)).split('\n').at(-1))
+const put = async (box) => {
+  await box.put('check.py')
+  await box.run('chmod 755 /opt/drill')
+}
+
+/** 做对了、也没慢到碍事就是 ok */
+const timed = (title, what, slow, done) => ({
+  title,
+  async run(box, notes) {
+    const { right, seconds, error } = await check(box, notes, what)
+    if (!right) return { state: 'bad', text: `做不了：${error ?? '结果不对'}` }
+    return { state: seconds > slow ? 'warn' : 'ok', text: `${secs(seconds)}${done}` }
+  },
+})
+
+/** 给一个时限，到了没做完就算没做完，不说它不会 */
+const limited = (title, what, slow, done) => ({
+  title,
+  async run(box, notes) {
+    const { finished, seconds, error } = await check(box, notes, what)
+    if (error) return { state: 'bad', text: `做不了：${error}` }
+    return finished ? { state: seconds > slow ? 'warn' : 'ok', text: `${secs(seconds)}${done}` } : { state: 'bad', text: '30 秒没做完，停掉了' }
+  },
+})
+
+export const steps = [
+  {
+    ...timed('新建 15 个小文件，再读一遍', 'files', 5, '，都对'),
+    async run(box, notes) {
+      await put(box)
+      // 每次用新的文件夹，跑完不删：改到一半是什么样，可以打开看
+      const time = new Date().toLocaleTimeString('zh-CN', { hour12: false }).replaceAll(':', '')
+      notes.folder = `${box.root()}/posix-${time}`
+      return timed('', 'files', 5, '，都对').run(box, notes)
+    },
+  },
+  timed('给一个文件起第二个名字（硬链接）', 'link', 5, '，改一边，另一边也变'),
+  timed('往 50 MB 的日志末尾加 5 行，每行都落盘', 'append', 3, ''),
+  timed('SQLite 记 10 笔账', 'database', 5, '，一笔不少'),
+  limited('Git 提交 3 次，最多等 30 秒', 'git', 10, '提交完'),
+  limited('npm 装 express，最多等 30 秒', 'npm', 20, '装好'),
+  {
+    title: '权限、软链接、同一台机器上的文件锁',
+    async run(box, notes) {
+      const { mode, link, lock, error } = await check(box, notes, 'same')
+      const broken = [[mode, '权限'], [link, '软链接'], [lock, '文件锁']].filter(([fine]) => !fine).map(([, name]) => name)
+      return error || broken.length ? { state: 'bad', text: error ?? `不对：${broken.join('、')}` } : { state: 'ok', text: '都正常' }
+    },
+  },
+  {
+    title: '给 40 个文件的文件夹改名，10 秒后断机，换一台看',
+    async run(box, notes) {
+      const { right, error } = await check(box, notes, 'prepare')
+      if (!right) throw new Error(`没准备好：${error ?? ''}`)
+      await box.run(`rm -f /tmp/posix-*; setsid nohup ${as(box, `exec python3 /opt/drill/check.py ${notes.folder} rename`)} >/dev/null 2>&1 </dev/null &`)
+      for (let i = 0; (await box.run('[ -e /tmp/posix-started ] && echo 开始了 || true')) === ''; i++) {
+        if (i > 60) throw new Error('账一直记不上，没开始改名')
+        await box.wait(1)
+      }
+      await box.wait(10)
+      notes.before = Number(await box.run('cat /tmp/posix-count 2>/dev/null || echo 0'))
+      const renamed = await box.run('cat /tmp/posix-renamed 2>/dev/null || true')
+      await box.crash()
+      await put(box)
+      notes.after = await check(box, notes, 'after')
+      const { old, new: now } = notes.after
+      if (notes.after.error) return { state: 'bad', text: `换机器后打不开：${notes.after.error}` }
+      if (now === 40 && old === null) return { state: 'ok', text: `${renamed ? `${secs(Number(renamed))}就改完了，` : ''}40 个都在新名字下` }
+      if (old === 40 && now === null) return { state: 'ok', text: '没改成，40 个都还在老名字下' }
+      return { state: 'bad', text: `停在一半：老文件夹 ${old ?? 0} 个，新文件夹 ${now ?? 0} 个` }
+    },
+  },
+  {
+    title: '断机那一刻正在记的账（SQLite）',
+    async run(_, { before, after }) {
+      if (!after.fine) return { state: 'bad', text: '账本坏了' }
+      const lost = Math.max(0, before - after.rows)
+      return lost
+        ? { state: 'warn', text: `账本没坏，断之前记了 ${before} 笔，最后 ${lost} 笔没了` }
+        : { state: 'ok', text: `账本没坏，断之前记的 ${before} 笔都在` }
+    },
+  },
+]

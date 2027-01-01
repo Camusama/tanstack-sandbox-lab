@@ -263,6 +263,15 @@ export async function openBox(
       throw new Error(`等了 ${seconds} 秒网址还没好：${last}`)
     },
 
+    /** 工作目录，就是要比的那块盘 */
+    root: () => handle.workspaceRoot,
+    /** 机器当场没了，不存。下一次用会换一台新的，把盘挂回来；放在机器自己盘上的东西要重新放 */
+    async crash() {
+      await machines.interrupt(threadId, provider)
+      asleep = true
+      await run(`mkdir -p ${HOME}`)
+    },
+
     /** 和页面上「存档」「恢复」是同一条路，存档会留在这条对话里 */
     save: (label: string) => machines.checkpoint(threadId, provider, label),
     async back(id: string) {

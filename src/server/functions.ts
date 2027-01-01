@@ -2,7 +2,8 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
-import { APPROVAL_MODES, COMPARE, PROVIDER_IDS, R2_PROVIDERS, STORE_FILES, WATCH_MINUTES, WORKSPACE } from '../lib/types'
+import { APPROVAL_MODES, COMPARE, MOUNT_LABELS, PROVIDER_IDS, R2_PROVIDERS, STORE_FILES, TRIAL_MOUNTS, WATCH_MINUTES, WORKSPACE } from '../lib/types'
+import { sharesMachine } from '../lib/types'
 import type { ProviderId, StoreState, WorkState } from '../lib/types'
 import { listSkills, readSkillFile, SKILLS_FOLDER } from '../agent/skills.server'
 import { runCommand } from '../machines/commands.server'
@@ -76,7 +77,7 @@ export const createThread = createServerFn({ method: 'POST' })
     const ready = R2_PROVIDERS.find(usable) ?? 'e2b'
     if (!data.computer) return threads.create(data.provider ?? ready)
     // 「我的电脑」优先用 Archil。没配的话电脑在 E2B 或 Sprites 上，只有一台，新对话跟着它现在在的那家
-    const now = threads.list().find((thread) => thread.computer && thread.provider !== 'archil')?.provider
+    const now = threads.list().find((thread) => sharesMachine(thread) && thread.provider !== 'archil')?.provider
     return threads.create(usable('archil') ? 'archil' : (now ?? ready), undefined, null, true)
   })
 
@@ -86,7 +87,17 @@ export const createComparison = createServerFn({ method: 'POST' }).handler(() =>
   const lacking = infos.find(({ missing }) => missing)
   if (lacking) throw new Error(`两家都能用才能比。${lacking.label}：${lacking.missing}`)
   const pairId = randomUUID()
-  return infos.map(({ id, label }) => lab().threads.create(id, `${COMPARE.title} · ${label}`, pairId))
+  return infos.map(({ id, label }) => lab().threads.create(id, `${COMPARE.providers.title} · ${label}`, pairId))
+})
+
+/** 「前后对比」：同一家、同样的机器，只有挂文件的办法不一样 */
+export const createMountComparison = createServerFn({ method: 'POST' }).handler(() => {
+  const provider = R2_PROVIDERS.find((id) => !providerInfo(id).missing)
+  if (!provider) throw new Error('E2B 或 Sprites 配好一家才能比')
+  const pairId = randomUUID()
+  return TRIAL_MOUNTS.map((mount) =>
+    lab().threads.create(provider, `${COMPARE.mounts.title} · ${MOUNT_LABELS[mount]}`, pairId, mount === 'juicefs', mount),
+  )
 })
 
 export const renameThread = createServerFn({ method: 'POST' })
@@ -104,9 +115,10 @@ export const setApproval = createServerFn({ method: 'POST' })
 export const deleteThread = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
-    requireThread(data.threadId)
+    const { mount } = requireThread(data.threadId)
     if (await lab().persistence.stores.runs.findActiveRun!(data.threadId))
       throw new Error('这条对话正在回复，先停下再删')
+    if (mount === 'juicefs') await lab().trial(data.threadId).discard()
     await lab().machines.destroyAll(data.threadId)
     await lab().work.remove(data.threadId)
     lab().watches.removeThread(data.threadId)
@@ -125,7 +137,7 @@ export const getWork = createServerFn()
   .validator(threadId)
   .handler(async ({ data }): Promise<WorkState> => {
     const thread = requireThread(data.threadId)
-    if (thread.computer) return computerOf(thread.provider).state()
+    if (thread.computer) return computerOf(thread).state()
     const { work } = lab()
     return {
       save: await work.latest(data.threadId),
@@ -191,6 +203,7 @@ export const switchProvider = createServerFn({ method: 'POST' })
     const { missing, label } = providerInfo(data.provider)
     if (missing) throw new Error(`${label} 用不了：${missing}`)
     const thread = requireThread(data.threadId)
+    if (thread.mount) throw new Error('「前后对比」的两边要用同一家，不能换')
     if ((thread.provider === 'archil') !== (data.provider === 'archil')) {
       // Archil 的文件在它自己的盘上，另外两家的在 R2。聊到一半换过去，前面说的文件就都不见了
       if ((await lab().persistence.stores.messages!.loadThread(thread.id)).length)

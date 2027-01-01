@@ -85,12 +85,12 @@ export function Chat({ thread }: { thread: Thread }) {
     void chat.sendMessage(text)
   }
 
-  // 「两家对比」建的对话，打开就自己开跑，不用人再输入
+  // 对比建的对话，打开就自己开跑，不用人再输入
   const started = useRef(false)
   useEffect(() => {
     if (!thread.pairId || started.current || isHydrating || busy || messages.length) return
     started.current = true
-    send(COMPARE.message)
+    send((thread.mount ? COMPARE.mounts : COMPARE.providers).message)
   })
 
   return (

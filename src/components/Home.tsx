@@ -163,7 +163,7 @@ export function HomeSection({
           </Button>
         ) : asking ? (
           <div className="space-y-2 text-[13px]">
-            <p>立刻关掉这台机器，不存。最后几秒写的可能会没有。共用这台电脑的对话都会断一下。</p>
+            <p>立刻关掉这台机器，不存。最后几秒写的可能会没有。{!thread.mount && '共用这台电脑的对话都会断一下。'}</p>
             <div className="flex gap-2">
               <Button look="danger" onClick={() => cut.mutate(sandboxId)} disabled={cut.isPending}>
                 {cut.isPending ? '正在断开…' : '断开'}
