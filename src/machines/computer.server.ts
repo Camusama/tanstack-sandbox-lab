@@ -22,7 +22,7 @@ import { providerEntry } from './providers.server'
 export const COMPUTER = 'computer'
 export const ARCHIL_COMPUTER = 'archil'
 const DISK_NAME = 'home'
-/** 「s3fs 对比 JuiceFS」的两边：各自一台机器、一块临时的盘，不碰「我的电脑」 */
+/** 对比的两边，和单独选了 s3fs 或自带的盘的对话：各自一台机器、一块自己的盘，不碰「我的电脑」 */
 export const trialDisk = (threadId: string) => `trial-${threadId}`
 
 /** 刚挂上：告诉系统家目录在这里（ssh 只认系统里登记的），让 npm -g 装进家目录，再把用户自己要起的东西起起来 */
@@ -132,7 +132,7 @@ export function computerService(
       // 存了什么由 sync 自己记
       record: async () => {},
       keep: async () => {
-        throw new Error('「我的电脑」没有存档')
+        if (!disks.onMachine) throw new Error('「我的电脑」没有存档')
       },
       bringBack: async () => {},
       dropCopy: async () => {},
@@ -176,6 +176,11 @@ export function computerService(
       if (found) await disks.disks.delete(found.id, { force: true })
     },
 
+    /** 挂载程序真的发给 R2 的请求，和真的在跑的挂载命令。自带的盘没有 */
+    traffic: disks.traffic,
+    mountCommand: disks.mountCommand,
+    onMachine: disks.onMachine,
+
     /** 页面上看的：是哪块盘、断过没有 */
     state: async (): Promise<WorkState> => ({
       save: null,
@@ -193,7 +198,7 @@ export function computerService(
         if (!sandboxId) continue
         const idle = now - lastUsedAt!
         if (!(await machines.awake(key, provider))) {
-          if (idle >= COMPUTER_IDLE_HOURS * 3600_000) await machines.retire(key, provider)
+          if (!disks.onMachine && idle >= COMPUTER_IDLE_HOURS * 3600_000) await machines.retire(key, provider)
           continue
         }
         const id = await diskId()

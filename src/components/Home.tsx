@@ -8,7 +8,7 @@ import type { ProviderInfo, Thread } from '../lib/types'
 import { interruptMachine } from '../server/functions'
 import { Code, InfoButton, Source } from './InfoButton'
 import { Button, ErrorNote } from './ui'
-import { MountInfo } from './MountInfo'
+import { HomeInfo } from './MountInfo'
 import { EventLog } from './Work'
 
 /** 从 archil.server.ts 和 archil-disk.server.ts 里摘出来的，同上 */
@@ -46,7 +46,7 @@ mount --bind volume/home ${HOME_DIR}
 /** 包名和大家叫的名字不一样的 */
 const TOOL_NAMES: Record<string, string> = { openjdk: 'Java', git: 'Git', claude: 'Claude Code', '@anthropic-ai/claude-code': 'Claude Code' }
 
-function HomeInfo({ disk, archil }: { disk: string | undefined; archil: boolean }) {
+function DiskInfo({ disk, archil }: { disk: string | undefined; archil: boolean }) {
   const store = useQuery(storeQuery).data
   if (archil)
     return (
@@ -127,30 +127,32 @@ export function HomeSection({
   return (
     <section className="space-y-3 p-4">
       <h2 className="flex items-center gap-1 font-medium">
-        家目录 {thread.mount ? <MountInfo mount={thread.mount} /> : <HomeInfo disk={work?.disk} archil={archil} />}
+        家目录 {thread.mount ? <HomeInfo mount={thread.mount} /> : <DiskInfo disk={work?.disk} archil={archil} />}
       </h2>
       <div className="space-y-1 text-[13px]">
         <div className="flex items-start gap-2.5 rounded-md border border-line px-3 py-2">
           <HardDrive size={16} aria-hidden className="mt-0.5 shrink-0 text-muted" />
           <div className="min-w-0">
             <p>
-              <code className="font-mono">{HOME_DIR}</code>，{thread.mount ? '这条对话对比用的，临时的' : '这是你的，不属于哪条对话或哪台机器'}
+              <code className="font-mono">{HOME_DIR}</code>，{thread.mount ? '这条对话自己的，不碰你平时那个' : '这是你的，不属于哪条对话或哪台机器'}
             </p>
             <p className="text-xs text-muted">
-              {archil ? 'Archil 的盘' : `${thread.mount === 's3fs' ? 's3fs' : 'JuiceFS'} 挂的 R2，盘`} {work?.disk}
+              {thread.mount === 'own' ? '机器自己的盘' : `${archil ? 'Archil 的盘' : `${thread.mount === 's3fs' ? 's3fs' : 'JuiceFS'} 挂的 R2，盘`} ${work?.disk ?? ''}`}
             </p>
           </div>
         </div>
         <p className="flex items-center gap-2.5 px-3 text-xs text-muted">
           <ArrowDownUp size={14} aria-hidden className="shrink-0" />
           <span>
-            一直挂着，{thread.mount === 's3fs' ? '文件写完关上时就存好' : `写进去${archil ? '约一秒' : '几秒'}就存好`}；换机器时挂上同一块
+            {thread.mount === 'own'
+              ? '睡着再醒都在；机器没了就没了'
+              : `一直挂着，${thread.mount === 's3fs' ? '文件写完关上时就存好' : `写进去${archil ? '约一秒' : '几秒'}就存好`}；换机器时挂上同一块`}
           </span>
         </p>
         <div className="flex items-start gap-2.5 rounded-md border border-line px-3 py-2">
           <Server size={16} aria-hidden className="mt-0.5 shrink-0 text-muted" />
           <div className="min-w-0">
-            <p>{provider.label} 机器，随时可换</p>
+            <p>{provider.label} 机器{thread.mount === 'own' ? '' : '，随时可换'}</p>
             <p className={`text-xs break-all ${gone ? 'text-warn' : 'text-muted'}`}>
               {gone ? '断了，下次用时换一台' : sandboxId ? `正在用 ${sandboxId}` : '没有机器'}
             </p>
@@ -171,9 +173,11 @@ export function HomeSection({
           <p className="mt-1">还没有。跟它说「帮我装 Java」就行。</p>
         )}
       </div>}
-      <p className="text-xs text-muted">
-        睡着 {COMPUTER_IDLE_HOURS} 小时没人用，就扔掉机器，家目录还在盘上。
-      </p>
+      {thread.mount !== 'own' && (
+        <p className="text-xs text-muted">
+          睡着 {COMPUTER_IDLE_HOURS} 小时没人用，就扔掉机器，家目录还在盘上。
+        </p>
+      )}
       {sandboxId &&
         (gone ? (
           <Button look="primary" onClick={onRecover} disabled={busy}>
@@ -181,7 +185,7 @@ export function HomeSection({
           </Button>
         ) : asking ? (
           <div className="space-y-2 text-[13px]">
-            <p>立刻关掉这台机器，不存。最后几秒写的可能会没有。{!thread.mount && '共用它的对话都会断一下。'}</p>
+            <p>立刻关掉这台机器，不存。{thread.mount === 'own' ? '~ 在它自己的盘上，会跟着没了。' : '最后几秒写的可能会没有。'}{!thread.mount && '共用它的对话都会断一下。'}</p>
             <div className="flex gap-2">
               <Button look="danger" onClick={() => cut.mutate(sandboxId)} disabled={cut.isPending}>
                 {cut.isPending ? '正在断开…' : '断开'}

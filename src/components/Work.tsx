@@ -25,7 +25,7 @@ function describeHome(event: Exclude<WorkEvent, { kind: 'edited' }>): { tone: ke
   const machine = short(event.sandboxId)
   switch (event.kind) {
     case 'started':
-      return { tone: 'plain', text: `开了机器 ${machine}，挂上新的 ~` }
+      return { tone: 'plain', text: `开了机器 ${machine}，~ 是新的` }
     case 'saved':
     case 'failed':
       return { tone: 'danger', text: `家目录没存成：${event.kind === 'failed' ? event.message : ''}` }
@@ -76,7 +76,7 @@ export function WorkStatus({ thread }: { thread: Thread }) {
   if (!event) return null
   const { tone, text } = describe(event, thread.computer)
   // 对比时两边都把来龙去脉摆出来：开机、断、挂回来
-  if (thread.mount) return <EventLog events={work.events.slice(0, 3).toReversed()} computer />
+  if (thread.pairId) return <EventLog events={work.events.slice(0, 3).toReversed()} computer />
   return (
     <p className="flex items-start gap-2 px-1 text-xs text-muted" role="status">
       <span className={`mt-1.5 size-1.5 shrink-0 rounded-full ${TONES[tone]}`} aria-hidden />

@@ -11,6 +11,7 @@
  * - 写工作区里的文件要绕一下：/workspace 是挂载的 R2，官方接口写不进去。
  */
 import { randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { spritesSandbox } from '@tanstack/ai-sandbox-sprites'
 import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import { quote } from './commands.server'
@@ -18,27 +19,38 @@ import { quote } from './commands.server'
 export const SPRITES_ROOT = '/home/sprite/workspace'
 const API = 'https://api.sprites.dev/v1/sprites'
 
-/** 发一次请求，正文读完再返回。404 交给调用的人看，别的失败都报错 */
+/** 上一个操作（比如刚存完档）还没收尾时，它什么都没做就回 409，等一会再发就行 */
+const BUSY = 'sprite_operation_in_progress'
+const BUSY_MS = 60_000
+
+/** 发请求，正文读完再返回。404 交给调用的人看，别的失败都报错 */
 async function request(
   apiKey: string,
   method: string,
   path: string,
   { body, seconds = 60, signal }: { body?: object; seconds?: number; signal?: AbortSignal } = {},
 ): Promise<{ status: number; text: string }> {
-  const response = await fetch(API + path, {
-    method,
-    headers: {
-      authorization: `Bearer ${apiKey}`,
-      'sprites-api-version': '2026-12-01',
-      ...(body ? { 'content-type': 'application/json' } : {}),
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: signal ?? AbortSignal.timeout(seconds * 1000),
-  })
-  const text = await response.text()
-  if (!response.ok && response.status !== 404)
-    throw new Error(`Sprites 没答应（${response.status}）：${text.slice(0, 200)}`)
-  return { status: response.status, text }
+  const giveUp = Date.now() + BUSY_MS
+  for (;;) {
+    const response = await fetch(API + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        'sprites-api-version': '2026-12-01',
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: signal ?? AbortSignal.timeout(seconds * 1000),
+    })
+    const text = await response.text()
+    if (response.status === 409 && text.includes(BUSY) && Date.now() < giveUp) {
+      await sleep(2000, undefined, signal ? { signal } : {})
+      continue
+    }
+    if (!response.ok && response.status !== 404)
+      throw new Error(`Sprites 没答应（${response.status}）：${text.slice(0, 200)}`)
+    return { status: response.status, text }
+  }
 }
 
 const at = (name: string) => `/${encodeURIComponent(name)}`

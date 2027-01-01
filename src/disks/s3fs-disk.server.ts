@@ -1,9 +1,11 @@
 /**
  * 用 s3fs 做的盘：接口和 JuiceFS 那块一样，R2 的 <盘>/ 下面一个文件就是一个对象，没有另外记元数据。
- * 只给「s3fs 对比 JuiceFS」用：两边除了这一层，机器、路径、步骤都相同。
+ * 给选了 s3fs 的对话用。和 JuiceFS 对比时，两边除了这一层，机器、路径、步骤都相同。
  */
 import type { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { serial } from '../lib/serial'
 import { quote } from '../machines/commands.server'
@@ -11,7 +13,7 @@ import { KEY_HOURS, LAB } from '../machines/mount-tool.server'
 import type { MountedFolder } from '../machines/mount-tool.server'
 import { s3fs } from '../machines/s3fs.server'
 import type { Bucket, R2Config } from '../store/r2.server'
-import { diskTable, PREPARE, stopUsers, volumeOf } from './common.server'
+import { asRoot, diskTable, PREPARE, runningCommand, stopUsers, volumeOf } from './common.server'
 import type { DiskClient } from './disk'
 
 const RENEW_MS = 2 * 3600_000
@@ -71,6 +73,11 @@ export function s3fsDisks(db: DatabaseSync, config: R2Config, bucket: Bucket): D
 
     // 关文件、fsync 时就已经传完，没有排着队的
     sync: async (handle, mountpoint) => void table.mounted(handle, mountpoint),
+    async traffic(handle, mark) {
+      const script = readFileSync(resolve('src/disks/s3fs-traffic.py'), 'utf8')
+      return JSON.parse(await asRoot(handle, `python3 -c ${quote(script)} ${LAB}/home.log ${mark ?? ''}`))
+    },
+    mountCommand: (handle) => runningCommand(handle, s3fs.process),
     expiring: (id) => Number(table.row(id).key_until) - Date.now() < RENEW_MS,
 
     unmount(handle, mountpoint) {

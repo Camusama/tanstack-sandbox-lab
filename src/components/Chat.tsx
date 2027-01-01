@@ -7,7 +7,7 @@ import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { fenceUrls } from '../lib/markdown'
 import { machineKey, threadsQuery, watchesQuery } from '../lib/queries'
-import { COMPARE, sharesMachine } from '../lib/types'
+import { sharesMachine } from '../lib/types'
 import type { DrillRow, SkillProgress, Thread } from '../lib/types'
 import { setApproval } from '../server/functions'
 import { SlashMenu, useSlash } from './SlashMenu'
@@ -23,6 +23,8 @@ const HOME_EXAMPLES = [
   '帮我装 Git、Java 和 Claude Code',
   'git、java、claude 现在都能用吗？各是什么版本、装在哪',
 ]
+/** ~ 挂在 R2 上的都先看这几个：装小的，s3fs 约半分钟，JuiceFS 一两秒，现场等得起 */
+const DEMO_EXAMPLES = ['在 ~/hello 里用 npm 装 ms，用它算 2 天是多少毫秒', '在 ~/hello 里建两个文件 a.txt 和 b.txt，让 b 是 a 的硬链接']
 const EXAMPLES = [
   '用一个脚本写 12 章的小故事，每 4 秒写一章存成一个文件，重跑时跳过写好的',
   '看看这台机器是什么系统，装了哪些语言',
@@ -45,7 +47,8 @@ const Prose = memo(({ text }: { text: string }) => (
   </div>
 ))
 
-export function Chat({ thread }: { thread: Thread }) {
+/** opening：对比的对话打开就自己发这句，不用人再输入 */
+export function Chat({ thread, opening }: { thread: Thread; opening?: string | undefined }) {
   const client = useQueryClient()
   /** 正在跑的脚本报的进度，按工具调用分开记。只在跑着时有用，不保存 */
   const [progress, setProgress] = useState<Record<string, SkillProgress>>({})
@@ -90,12 +93,11 @@ export function Chat({ thread }: { thread: Thread }) {
     void chat.sendMessage(text)
   }
 
-  // 对比建的对话，打开就自己开跑，不用人再输入
   const started = useRef(false)
   useEffect(() => {
-    if (!thread.pairId || started.current || isHydrating || busy || messages.length) return
+    if (!opening || started.current || isHydrating || busy || messages.length) return
     started.current = true
-    send((thread.mount ? COMPARE.mounts : COMPARE.providers).message)
+    send(opening)
   })
 
   return (
@@ -113,7 +115,7 @@ export function Chat({ thread }: { thread: Thread }) {
             <div className="space-y-4 pt-[12vh]">
               <h1 className="text-xl font-semibold">{sharesMachine(thread) ? '让它在你的 ~ 里做点什么' : '让它在机器上做点什么'}</h1>
               <div className="flex flex-col items-start gap-2">
-                {[...(sharesMachine(thread) ? HOME_EXAMPLES : []), ...EXAMPLES].map((text) => (
+                {[...(sharesMachine(thread) ? HOME_EXAMPLES : []), ...(thread.computer ? DEMO_EXAMPLES : []), ...EXAMPLES.slice(0, thread.computer ? 3 : undefined)].map((text) => (
                   <button
                     key={text}
                     type="button"

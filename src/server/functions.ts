@@ -2,9 +2,9 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
-import { APPROVAL_MODES, COMPARE, MOUNT_LABELS, PROVIDER_IDS, R2_PROVIDERS, STORE_FILES, TRIAL_MOUNTS, WATCH_MINUTES, WORKSPACE } from '../lib/types'
+import { APPROVAL_MODES, HOMES, MOUNT_LABELS, PROVIDER_IDS, STORE_FILES, TRIAL_MOUNTS, WATCH_MINUTES, WORKSPACE } from '../lib/types'
 import { sharesMachine } from '../lib/types'
-import type { ProviderId, StoreState, WorkState } from '../lib/types'
+import type { ProviderId, Side, StoreState, Thread, WorkState } from '../lib/types'
 import { listSkills, readSkillFile, SKILLS_FOLDER } from '../agent/skills.server'
 import { runCommand } from '../machines/commands.server'
 import { describeRecovery, MachineLost, workspaceFiles } from '../machines/machines.server'
@@ -69,36 +69,45 @@ export const getSkillFile = createServerFn()
   .validator(z.object({ skill: z.string().max(100), path: z.string().max(1000) }))
   .handler(({ data }) => readSkillFile(data.skill, data.path))
 
-export const createThread = createServerFn({ method: 'POST' })
-  .validator(z.object({ provider: z.enum(PROVIDER_IDS).optional(), computer: z.boolean().optional() }))
-  .handler(({ data }) => {
+const side = z
+  .object({ provider: z.enum(PROVIDER_IDS), mount: z.enum(TRIAL_MOUNTS).nullable() })
+  .refine(({ provider, mount }) => (mount ? HOMES[provider].includes(mount) : provider === 'archil'), '这家没有这种 ~')
+const sideTitle = ({ provider, mount }: Side) => `${providerInfo(provider).label} · ${mount ? MOUNT_LABELS[mount] : '~'}`
+
+/** 共用的 ~ 同一时间只能挂在一台上：先从现在这家存好、卸下来，共用它的对话一起换过去 */
+async function moveHome(thread: Thread, provider: ProviderId) {
+  const { threads } = lab()
+  await requireMachineIdle(thread)
+  if (thread.provider === provider) return
+  const { machines, key } = machineOf(thread)
+  await machines.retire(key, thread.provider)
+  for (const { id } of sharing(thread)) threads.update(id, { provider })
+}
+
+/** 新对话。给一边就是一条；给两边就是对比，各自一台机器、一个临时的 ~，打开后自己开跑 */
+export const startThreads = createServerFn({ method: 'POST' })
+  .validator(z.object({ sides: z.array(side).min(1).max(2) }))
+  .handler(async ({ data: { sides } }): Promise<Array<Thread>> => {
+    for (const { provider } of sides) {
+      const { missing, label } = providerInfo(provider)
+      if (missing) throw new Error(`${label} 用不了：${missing}`)
+    }
     const { threads } = lab()
-    const usable = (id: ProviderId) => !providerInfo(id).missing
-    const ready = R2_PROVIDERS.find(usable) ?? 'e2b'
-    if (!data.computer) return threads.create(data.provider ?? ready)
-    // 共用的家目录同一时间只挂在一台上，新对话跟着它现在在的那家。Archil 免费档一个月只有 1 小时，要用时在右边选
-    const now = threads.list().find((thread) => sharesMachine(thread) && thread.provider !== 'archil')?.provider
-    return threads.create(now && usable(now) ? now : ready, undefined, null, true)
+    const [one, two] = sides as [Side, Side?]
+    if (two) {
+      if (one.provider === two.provider && one.mount === two.mount) throw new Error('两边选的一样，没什么可比')
+      if (!one.mount || !two.mount) throw new Error('Archil 不能拿来对比')
+      const pairId = randomUUID()
+      // 差 1 毫秒，并排时就照选的先后放左右
+      const now = Date.now()
+      return [one, two].map((each, index) => threads.create(each.provider, sideTitle(each), pairId, true, each.mount, now + index))
+    }
+    if (one.mount && one.mount !== 'juicefs') return [threads.create(one.provider, undefined, null, true, one.mount)]
+    // 平时的 ~：几条对话共用，现在在另一家的话先搬过来
+    const now = threads.list().find((thread) => sharesMachine(thread) && thread.provider !== 'archil')
+    if (now && one.provider !== 'archil') await moveHome(now, one.provider)
+    return [threads.create(one.provider, undefined, null, true)]
   })
-
-/** 「E2B 对比 Sprites」：每家建一条对话。页面打开它们时各自发出第一句话，开始跑同一个 skill */
-export const createComparison = createServerFn({ method: 'POST' }).handler(() => {
-  const infos = R2_PROVIDERS.map(providerInfo)
-  const lacking = infos.find(({ missing }) => missing)
-  if (lacking) throw new Error(`两家都能用才能比。${lacking.label}：${lacking.missing}`)
-  const pairId = randomUUID()
-  return infos.map(({ id, label }) => lab().threads.create(id, `${COMPARE.providers.title} · ${label}`, pairId))
-})
-
-/** 「s3fs 对比 JuiceFS」：同一家、同样的机器、同一个路径 ~，只有挂文件的办法不一样 */
-export const createMountComparison = createServerFn({ method: 'POST' }).handler(() => {
-  const provider = R2_PROVIDERS.find((id) => !providerInfo(id).missing)
-  if (!provider) throw new Error('E2B 或 Sprites 配好一家才能比')
-  const pairId = randomUUID()
-  return TRIAL_MOUNTS.map((mount) =>
-    lab().threads.create(provider, `${MOUNT_LABELS[mount]} 的 ~`, pairId, true, mount),
-  )
-})
 
 export const renameThread = createServerFn({ method: 'POST' })
   .validator(threadId.extend({ title: z.string().trim().min(1).max(80) }))
@@ -203,21 +212,19 @@ export const switchProvider = createServerFn({ method: 'POST' })
     const { missing, label } = providerInfo(data.provider)
     if (missing) throw new Error(`${label} 用不了：${missing}`)
     const thread = requireThread(data.threadId)
-    if (thread.mount) throw new Error('「s3fs 对比 JuiceFS」的两边要用同一家，不能换')
+    if (thread.mount) throw new Error('这条对话的 ~ 是它自己的，不能换机器。新建一条再选')
     if ((thread.provider === 'archil') !== (data.provider === 'archil')) {
       // Archil 的文件在它自己的盘上，另外两家的在 R2。聊到一半换过去，前面说的文件就都不见了
       if ((await lab().persistence.stores.messages!.loadThread(thread.id)).length)
         throw new Error('Archil 和另外两家的文件不在一处，这条对话已经开始了就不能换。新建一条再选')
       return lab().threads.update(thread.id, { provider: data.provider })
     }
-    await requireMachineIdle(thread)
-    if (!thread.computer) return lab().threads.update(thread.id, { provider: data.provider })
-    // 家目录同一时间只能挂在一台上：先从现在这家存好、卸下来，共用它的对话一起换过去
-    const { threads } = lab()
-    const { machines, key } = machineOf(thread)
-    if (thread.provider !== data.provider) await machines.retire(key, thread.provider)
-    for (const { id } of sharing(thread)) threads.update(id, { provider: data.provider })
-    return threads.get(thread.id)
+    if (!thread.computer) {
+      await requireMachineIdle(thread)
+      return lab().threads.update(thread.id, { provider: data.provider })
+    }
+    await moveHome(thread, data.provider)
+    return lab().threads.get(thread.id)
   })
 
 export const getMachine = createServerFn()

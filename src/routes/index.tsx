@@ -3,28 +3,32 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { z } from 'zod'
 import { Chat } from '../components/Chat'
-import { MountInfo, MountLine } from '../components/MountInfo'
+import { HomeInfo, MountLine } from '../components/MountInfo'
 import { Rail } from '../components/Rail'
 import { SidePanel } from '../components/SidePanel'
-import { Button, ErrorNote, ProviderDot } from '../components/ui'
+import { Start } from '../components/Start'
+import { ErrorNote, ProviderDot } from '../components/ui'
 import { providersQuery, threadsQuery } from '../lib/queries'
-import { MOUNT_LABELS, PROVIDER_IDS, TRIAL_MOUNTS } from '../lib/types'
-import type { Thread } from '../lib/types'
-import { createComparison, createMountComparison, createThread } from '../server/functions'
+import { COMPARE, MOUNT_LABELS, PROVIDER_IDS } from '../lib/types'
+import type { Side, Thread } from '../lib/types'
+import { startThreads } from '../server/functions'
 
 export const Route = createFileRoute('/')({
   validateSearch: z.object({
     thread: z.string().optional(),
-    /** E2B 对比 Sprites的一对里只看这一条 */
+    /** 对比的一对里只看这一条 */
     solo: z.boolean().optional(),
+    /** 正在选新对话用什么 */
+    fresh: z.boolean().optional(),
   }),
   component: Workbench,
 })
 
-/** 并排时的先后：挂法对比是 s3fs 在左，E2B 对比 Sprites照服务商的顺序 */
-const place = ({ mount, provider }: Thread) => (mount ? TRIAL_MOUNTS.indexOf(mount) : PROVIDER_IDS.indexOf(provider))
+/** 并排时照选的先后 */
+const inOrder = (a: Thread, b: Thread) => a.createdAt - b.createdAt || PROVIDER_IDS.indexOf(a.provider) - PROVIDER_IDS.indexOf(b.provider)
 
 const LABELS = { archil: 'Archil', e2b: 'E2B', sprites: 'Sprites' }
+const name = ({ provider, mount }: Thread) => `${LABELS[provider]}${mount ? ` · ${MOUNT_LABELS[mount]}` : ''}`
 
 const VIEWS = [
   { id: 'rail', label: '对话列表' },
@@ -33,7 +37,7 @@ const VIEWS = [
 ] as const
 
 function Workbench() {
-  const { thread: selected, solo } = Route.useSearch()
+  const { thread: selected, solo, fresh } = Route.useSearch()
   const navigate = useNavigate({ from: '/' })
   const client = useQueryClient()
   const threads = useQuery(threadsQuery)
@@ -45,27 +49,18 @@ function Workbench() {
     setView('chat')
     void navigate({ search: { thread: id, ...(alone ? { solo: true } : {}) } })
   }
-  const create = useMutation({
-    mutationFn: (computer: boolean) => createThread({ data: { computer } }),
-    onSuccess: async (thread) => {
-      await client.invalidateQueries({ queryKey: threadsQuery.queryKey })
-      select(thread.id)
-    },
-  })
-
-  const compare = useMutation({
-    mutationFn: (kind: 'providers' | 'mounts') => (kind === 'mounts' ? createMountComparison() : createComparison()),
+  const start = useMutation({
+    mutationFn: (sides: Array<Side>) => startThreads({ data: { sides } }),
     onSuccess: async ([first]) => {
       await client.invalidateQueries({ queryKey: threadsQuery.queryKey })
       select(first?.id)
     },
   })
 
-  const thread = threads.data?.find((item) => item.id === selected) ?? threads.data?.[0]
-  const pair = !thread?.pairId || solo
-    ? []
-    : threads.data!.filter((item) => item.pairId === thread.pairId).toSorted((a, b) => place(a) - place(b))
-  const both = pair.length === 2
+  const thread = fresh ? undefined : (threads.data?.find((item) => item.id === selected) ?? threads.data?.[0])
+  const pair = thread?.pairId ? threads.data!.filter((item) => item.pairId === thread.pairId).toSorted(inOrder) : []
+  const both = pair.length === 2 && !solo
+  const opening = pair.length < 2 ? undefined : pair[0]!.provider === pair[1]!.provider ? COMPARE.mounts : COMPARE.providers
   const on = (id: string) => (view === id ? 'flex' : 'hidden lg:flex')
 
   return (
@@ -84,30 +79,32 @@ function Workbench() {
         ))}
       </nav>
       <div
-        className={`grid min-h-0 flex-1 ${both ? 'lg:grid-cols-[240px_minmax(0,1fr)]' : 'lg:grid-cols-[240px_minmax(0,1fr)_minmax(380px,34vw)]'}`}
+        className={`grid min-h-0 flex-1 ${both || !thread ? 'lg:grid-cols-[240px_minmax(0,1fr)]' : 'lg:grid-cols-[240px_minmax(0,1fr)_minmax(380px,34vw)]'}`}
       >
         <div className={`${on('rail')} min-h-0 min-w-0 flex-col lg:border-r lg:border-line`}>
           <Rail
             threads={threads.data ?? []}
             current={both ? pair.map(({ id }) => id) : thread ? [thread.id] : []}
             onSelect={(id) => select(id)}
-            onCreate={(computer) => create.mutate(computer)}
-            onCompare={(kind) => compare.mutate(kind)}
-            creating={create.isPending || compare.isPending}
+            onCreate={() => {
+              start.reset()
+              setView('chat')
+              void navigate({ search: { fresh: true } })
+            }}
           />
         </div>
         <main className={`${on('chat')} min-h-0 min-w-0 flex-col bg-panel`}>
-          <ErrorNote error={compare.error ?? (thread ? create.error : null)} />
+          <ErrorNote error={threads.error ?? start.error} />
           {both ? (
             <div className="grid min-h-0 flex-1 grid-rows-2 divide-y divide-line lg:grid-cols-2 lg:grid-rows-1 lg:divide-x lg:divide-y-0">
               {pair.map((item) => (
-                <section key={item.id} aria-label={item.mount ? MOUNT_LABELS[item.mount] : LABELS[item.provider]} className="flex min-h-0 min-w-0 flex-col">
+                <section key={item.id} aria-label={name(item)} className="flex min-h-0 min-w-0 flex-col">
                   <header className="flex items-start justify-between gap-3 border-b border-line px-4 py-2">
                     <div className="min-w-0">
                     <span className="flex items-center gap-2 font-medium">
                       <ProviderDot provider={item.provider} />
-                      {item.mount ? MOUNT_LABELS[item.mount] : LABELS[item.provider]}
-                      {item.mount && <MountInfo mount={item.mount} />}
+                      {name(item)}
+                      {item.mount && <HomeInfo mount={item.mount} />}
                     </span>
                     {item.mount && <MountLine threadId={item.id} mount={item.mount} />}
                     </div>
@@ -115,30 +112,17 @@ function Workbench() {
                       单独看，带机器面板
                     </button>
                   </header>
-                  <Chat thread={item} />
+                  <Chat thread={item} opening={opening} />
                 </section>
               ))}
             </div>
           ) : thread ? (
-            <Chat key={thread.id} thread={thread} />
+            <Chat key={thread.id} thread={thread} opening={opening} />
           ) : (
-            <div className="m-auto flex max-w-sm flex-col items-start gap-3 p-6">
-              <ErrorNote error={threads.error ?? create.error} />
-              {threads.isSuccess && (
-                <>
-                  <h1 className="text-lg font-semibold">还没有对话</h1>
-                  <p className="text-muted">
-                    你有一个自己的家目录 ~，装过的软件、登录过的账号都在里面。对话共用它，机器随时可换。
-                  </p>
-                  <Button look="primary" onClick={() => create.mutate(true)} disabled={create.isPending}>
-                    新建对话
-                  </Button>
-                </>
-              )}
-            </div>
+            threads.isSuccess && providers.data && <Start providers={providers.data} busy={start.isPending} onStart={(sides) => start.mutate(sides)} />
           )}
         </main>
-        <aside className={`${both ? (view === 'panel' ? 'flex lg:hidden' : 'hidden') : on('panel')} min-h-0 min-w-0 flex-col lg:border-l lg:border-line`}>
+        <aside className={`${both || !thread ? (view === 'panel' ? 'flex lg:hidden' : 'hidden') : on('panel')} min-h-0 min-w-0 flex-col lg:border-l lg:border-line`}>
           {thread && providers.data && (
             <SidePanel
               key={`${thread.id}:${thread.provider}`}

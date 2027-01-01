@@ -59,6 +59,19 @@ export function diskTable(db: DatabaseSync) {
   }
 }
 
+/** 用 root 跑一段，拿回输出 */
+export const asRoot = async (handle: SandboxHandle, script: string) => {
+  const { exitCode, stdout, stderr } = await handle.process.exec(`sudo -n timeout -k 5 60 bash -c ${quote(script)}`, { cwd: '/' })
+  if (exitCode !== 0) throw new Error(stderr.trim().slice(-300) || `退出码 ${exitCode}`)
+  return stdout.trim()
+}
+
+/** 正在跑的挂载程序的命令行。网址里有账号，遮掉；钥匙本来就不在命令行上 */
+export const runningCommand = async (handle: SandboxHandle, process: string) =>
+  (await asRoot(handle, `pid=$(pgrep -of ${quote(process)}) && tr '\\0' ' ' < /proc/$pid/cmdline`))
+    .replace(/https:\/\/[^/\s]+/g, 'https://<账号>.r2.cloudflarestorage.com')
+    .replace(/^\S*\//, '')
+
 export const PREPARE = [
   // E2B 只有约 500 MB 内存，不加交换空间，装个 npm 包整台就卡死了
   'if [ "$(awk \'/MemTotal/{print $2}\' /proc/meminfo)" -lt 1500000 ] && [ -z "$(swapon --show --noheadings)" ]; then',

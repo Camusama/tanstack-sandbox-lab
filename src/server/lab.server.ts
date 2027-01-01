@@ -15,6 +15,7 @@ import { machineMounts } from '../machines/mounts.server'
 import { archilConfig, providerInfo } from '../machines/providers.server'
 import { startTicking, watchService } from '../watches/watches.server'
 import { sharesMachine } from '../lib/types'
+import { ownDisks } from '../disks/own-disk.server'
 import type { Thread, TrialMount } from '../lib/types'
 
 function build() {
@@ -31,8 +32,8 @@ function build() {
   const juice = juiceDisks(db, config, top)
   const storeOnly = machineMounts(config, store, { workspace: false })
   const computer = computerService(db, work, juice, storeOnly)
-  const trialDisks = { juicefs: juice, s3fs: s3fsDisks(db, config, top) }
-  /** 「s3fs 对比 JuiceFS」：每条对话自己一台机器、一块临时的盘，只有盘不一样 */
+  const trialDisks = { juicefs: juice, s3fs: s3fsDisks(db, config, top), own: ownDisks(db) }
+  /** 对比的两边，和单独选了 s3fs 或自带的盘的对话：自己一台机器、一块自己的盘 */
   const trials = new Map<string, typeof computer>()
   const trial = (threadId: string, mount: TrialMount) => {
     const known = trials.get(threadId) ?? computerService(db, work, trialDisks[mount], storeOnly, { key: threadId, disk: trialDisk(threadId) })
@@ -75,9 +76,9 @@ export function requireThread(id: string): Thread {
 /** 这条对话用哪台机器：平时自己一台，「我的电脑」是几条对话共用的那台 */
 export function machineOf(thread: Pick<Thread, 'id' | 'computer' | 'provider' | 'mount'>) {
   const { id, computer, provider, mount } = thread
-  if (mount) return { machines: lab().trial(id, mount).machines, key: id }
-  if (!computer) return { machines: lab().machines, key: id }
-  return { machines: computerOf(thread).machines, key: provider === 'archil' ? ARCHIL_COMPUTER : COMPUTER }
+  if (mount) return { machines: lab().trial(id, mount).machines, key: id, home: lab().trial(id, mount) }
+  if (!computer) return { machines: lab().machines, key: id, home: undefined }
+  return { machines: computerOf(thread).machines, home: computerOf(thread), key: provider === 'archil' ? ARCHIL_COMPUTER : COMPUTER }
 }
 
 export function computerOf({ id, provider, mount }: Pick<Thread, 'id' | 'provider' | 'mount'>) {

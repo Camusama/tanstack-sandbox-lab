@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bell, Box, Check, Columns2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Bell, Check, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { threadsQuery } from '../lib/queries'
 import { sharesMachine } from '../lib/types'
 import type { Thread } from '../lib/types'
@@ -15,59 +15,28 @@ const GROUPS: Array<{ label: string; hint: string; has: (thread: Thread) => bool
   { label: '共用我的 ~', hint: '家目录在 R2，E2B 和 Sprites 都能挂', has: (thread) => sharesMachine(thread) && thread.provider !== 'archil' },
   { label: '共用我的 ~（Archil）', hint: '家目录在 Archil 的盘上，和上面那个不通', has: (thread) => sharesMachine(thread) && thread.provider === 'archil' },
   { label: '对比', hint: '成对建的，各用自己的机器，不碰你的 ~', has: (thread) => thread.pairId !== null },
-  { label: '独立机器', hint: '每条对话自己一台机器、一个工作区', has: (thread) => !sharesMachine(thread) && thread.pairId === null },
+  { label: '自己一台机器', hint: '每条对话自己一台机器，不碰你的 ~', has: (thread) => !sharesMachine(thread) && thread.pairId === null },
 ]
 
 export function Rail({
   threads,
   current,
-  creating,
   onSelect,
   onCreate,
-  onCompare,
 }: {
   threads: Array<Thread>
-  /** 并排看E2B 对比 Sprites时是两条 */
+  /** 并排看对比时是两条 */
   current: Array<string>
-  creating: boolean
   onSelect: (id: string | undefined) => void
-  /** computer：用自己的家目录，几条对话共用一台机器；false 是单独配一台 */
-  onCreate: (computer: boolean) => void
-  onCompare: (kind: 'providers' | 'mounts') => void
+  onCreate: () => void
 }) {
   return (
     <>
       <div className="flex items-center justify-between py-3 pr-3 pl-4">
         <span className="font-semibold">沙箱工作台</span>
-        <Button onClick={() => onCreate(true)} disabled={creating} title="用你自己的 ~：装过的软件、登录过的账号、写过的代码都在，和别的对话共用">
+        <Button onClick={onCreate}>
           <Plus size={14} aria-hidden /> 新对话
         </Button>
-      </div>
-      <div className="space-y-2 px-3 pb-3">
-        <Button
-          onClick={() => onCreate(false)}
-          disabled={creating}
-          className="w-full justify-center"
-          title="这条对话自己一台机器、一个工作区，看不到你的 ~，适合临时试东西"
-        >
-          <Box size={14} aria-hidden /> 开一台独立机器
-        </Button>
-          <Button
-            onClick={() => onCompare('mounts')}
-            disabled={creating}
-            className="w-full justify-center"
-            title="建两条对话，机器一样、都挂到 ~、开始放同一份文件，只是一边用 s3fs 挂、一边用 JuiceFS 挂。各做一遍同样的事，中途当场断机。约 4 分钟，不碰你平时的 ~"
-          >
-            <Columns2 size={14} aria-hidden /> s3fs 对比 JuiceFS
-          </Button>
-          <Button
-            onClick={() => onCompare('providers')}
-            disabled={creating}
-            className="w-full justify-center"
-            title="建两条对话，E2B 和 Sprites 各跑一遍同样的任务，约 5 分钟"
-          >
-            <Columns2 size={14} aria-hidden /> E2B 对比 Sprites
-          </Button>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-2 pb-4">
         {GROUPS.map(({ label, hint, has }) => {
@@ -155,7 +124,7 @@ function ThreadRow({
         <p className="text-[13px]">
           {sharesMachine(thread)
             ? `删掉「${thread.title}」？只删聊天记录，你的 ~ 和里面的文件都不动。`
-            : `删掉「${thread.title}」，连同它的机器，还有 R2 里的工作文件？删了找不回来。`}
+            : `删掉「${thread.title}」，连同它的机器和里面的文件？删了找不回来。`}
         </p>
         <ErrorNote error={remove.error} />
         <div className="flex gap-2">

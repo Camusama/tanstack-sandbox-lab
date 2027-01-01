@@ -42,7 +42,12 @@
 - **E2B 上用 JuiceFS 加 R2 复刻同一套**（2026-12-31），重点是家目录的挂载。要新注册、付费或开公网地址的办法先问主人。
 - **s3fs 对比 JuiceFS**（2027-01-01 改的，原来叫「前后对比」）：要能给别人当场演示，只演示真机上真的有差别的。两边必须对等：同样的机器、都挂整个 `~`、开始放同一份文件。
   「做不对」和「慢」分开说，不能让人以为慢是 POSIX 语义造成的。
-  主人还说过把以前的实现也换成 s3fs。独立机器的对话**还没换**，因为会明显变差，在等主人定。
+  以前的独立机器对话继续用 rclone，s3fs 是单独的一个选项。
+- **页面上直接选**（2027-01-01）：不要每样东西一个按键。先选机器，再选 `~` 放在哪，「对比」是个开关。「开一台独立机器」的入口去掉了，旧对话照常能用。
+- **每个结果都要有运行细节**：执行了什么、返回了什么、哪台机器、几点，取自那次运行，不许写死；模拟的要标出来。日志里的账号网址和签名不许上页面。
+- E2B 那边比之前要接上真的持久化（JuiceFS 的 `~`），接上后没了的差别就去掉。
+- 主人的演示顺序见 README「新建对话」，改页面别弄断它。
+- 挂载原理（FUSE、按路径还是按编号）写在 s3fs 和 JuiceFS 选项后面的信息图标里（`MountInfo.tsx`），要短。
 - **`~` 是用户的，不是对话的**（2027-01-01）：装 Claude Code、Git、Java 这类工具就装进 `~`，换机器、换对话都能直接用。新对话默认用它，这个默认值是协调者替主人选的，主人可以改。
 - 跟主人用中文沟通。
 
@@ -72,6 +77,7 @@
 
 - Archil（2026-12-31）：`pnpm live-archil` 整套通过，页面上用真模型也走过一遍，细节见「Archil」。
 
+- 新建对话的选择页、每步的运行细节、主人的四步演示（2027-01-01）：页面上用真模型各走了一遍，两个对比命令行也各跑过。
 - s3fs 对比 JuiceFS（2027-01-01 两边都改成整个 `~`）：命令行和页面真模型都跑完整场，删对话后机器、盘、R2 都清干净了。挂载拆出工具以后，`pnpm live e2b` 又全部通过，Sprites 这次没有重跑。
 
 - 工具跟着 `~` 走（2027-01-01）：页面上用真模型装了 Git、Java、Claude Code，断掉机器后在另一条对话里直接用，再换到 Sprites 上编译运行了 Java。
@@ -105,7 +111,7 @@ src/store/r2.server.ts            R2 的读写，以及给机器签短期钥匙
 src/store/fixed-store.server.ts   人设和记忆的正本
 src/store/work-store.server.ts    工作文件：页面直接看和改、存档的副本、写入和断开的记录
 src/machines/mounts.server.ts     把 R2 挂到机器上、核对、重新挂、等传完
-src/machines/mount-tool.server.ts 挂载工具的接口；rclone.server.ts 平时用，s3fs.server.ts（版本在 s3fs.lock）只有挂法对比用
+src/machines/mount-tool.server.ts 挂载工具的接口；rclone.server.ts 平时用，s3fs.server.ts（版本在 s3fs.lock）选了 s3fs 才用
 src/machines/providers.server.ts  两家的配置，加一家从这里开始
 src/machines/machines.server.ts   一条对话在每家一台机器；发现断了、换新机器、接着挂；存档、预览
 src/machines/sprites.server.ts    官方 Sprites 包的补丁，见下
@@ -113,7 +119,8 @@ src/machines/preview-proxy.server.ts  预览转发
 src/drills/                       对比任务：能对这条对话的机器做的动作、按步骤跑
 src/disks/disk.ts                 盘的接口，照 Archil
 src/disks/juicefs-disk.server.ts  盘的实现：JuiceFS 加 R2（E2B、Sprites）；机器里跑的是 juicefs.py
-src/disks/s3fs-disk.server.ts     盘的实现：s3fs 直接挂 R2，只给挂法对比用
+src/disks/s3fs-disk.server.ts     盘的实现：s3fs 直接挂 R2；s3fs-traffic.py 从它的日志里数请求
+src/disks/own-disk.server.ts      盘的实现：就用机器自己的盘（Sprites 的「自带的盘」），机器没了就没了
 src/disks/archil-disk.server.ts   盘的实现：Archil 的盘，开新机器前把家目录腾出来
 src/machines/archil.server.ts     Archil 的沙箱，接成 SandboxProvider；人设和记忆的副本
 src/machines/home-tools.server.ts 软件怎么装进家目录、数一遍装了什么
@@ -121,7 +128,7 @@ src/machines/computer.server.ts   我的电脑：共用的机器，家目录挂�
 src/watches/                      定时检查：取网页、挑出要比的部分、比较、提醒
 src/server/functions.ts           页面能调的全部服务端动作
 src/store/                        SQLite，文件在 data/lab.db
-src/components/                   页面；StoreCards 是人设和记忆，Work 是存和断的状态，StoreInfo 是说明
+src/components/                   页面；Start 是新对话的选择页，DrillSteps 和 TrafficView 是运行细节，StoreCards 是人设和记忆，Work 是存和断的状态，StoreInfo 是说明
 ```
 
 ## 怎么挂载
@@ -137,8 +144,8 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 
 ## 我的电脑
 
-代码里叫「我的电脑」（`threads.computer`），页面上叫「我的 ~」。点「新对话」建的就是：几条对话共用一台机器和一个家目录 `/home/me`。
-点「开一台独立机器」才是每条对话一台，工作区挂 R2。侧栏按看到的是哪个 `~` 分组。
+代码里叫「我的电脑」（`threads.computer`），页面上叫「我的 ~」。新对话默认建的就是：几条对话共用一台机器和一个家目录 `/home/me`。
+选了 s3fs 或自带的盘，就是这条对话自己一台机器、一块自己的盘（`threads.mount`）。`computer` 是 false 的是旧的独立机器，工作区用 rclone 挂 R2，页面上不再新建。侧栏按看到的是哪个 `~` 分组。
 
 - **软件装进 `~`**（`home-tools.server.ts`）：命令行软件用 pixi 装（conda-forge 的包，不要 root，连系统库一起放进 `~/.local/envs`，命令在 `~/.local/bin`）。
   第一次用时把 pixi 放进 `~/.local/bin`，每台新机器写一份 `/etc/profile.d/lab-home.sh`（`PIXI_HOME`、`JAVA_HOME`）。npm 全局包和 Claude Code 官方脚本本来就装在 `~/.local`。
@@ -184,7 +191,13 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 
 ## s3fs 对比 JuiceFS
 
-- 按键走 `createMountComparison`：建两条对话，同一家机器，`threads.mount` 分别是 `s3fs` 和 `juicefs`，打开就自己跑 `/posix-check`。结果表在 README。
+- 选择页走 `startThreads({ sides })`：一边就建一条，两边就建一对（`pair_id` 相同）。两边同一家就跑 `/posix-check`，不同家就跑 `/personal-assistant`（`COMPARE`）。结果表在 README。
+- **运行细节**：`box.server.ts` 把每条命令、每次服务商接口的调用记成一条（`note`），机器编号只留尾巴。开机写单元文件这类准备工作也记，纯粹等结果的用 `quiet` 不记。
+- **R2 请求**：s3fs 开 `dbglevel=info` 写日志，`s3fs-traffic.py` 只挑方法、文件、状态码和时间；日志里有账号网址，原文不许往外给。
+  几个请求同时在路上时日志分不清谁是谁，个数和「等了多久」准，单个耗时是大概的。断机的那一步数到断之前。
+  JuiceFS 没有这种日志，只从它的 `.stats` 数个数，它在后台传，所以没有「等了多久」。
+- **边更新边读**：s3fs 改名是复制再删，别的程序会正好读到文件不存在。只试 20 秒时 5 次里碰上 3 次，所以最多试 60 秒、碰上就停，两边规则一样。这样连试 6 次都碰上了（7 到 32 秒），JuiceFS 试了 3 次、各 60 秒，一次没有。没碰上就照实显示没碰上。
+- Git 同时提交：s3fs 上另外量过放开时间跑，4 个里成了 3 个，用了 293 秒，1 个重试 30 次后放弃，`git fsck` 没有坏。所以放在「快不快」。
 - 两边都是 `computerService` 加一块叫 `trial-<对话>` 的临时盘，只有盘的实现不同（`s3fs-disk.server.ts`、`juicefs-disk.server.ts`，共用的在 `common.server.ts`）。
   不碰主人真的家目录，所以能放心断机；`computer` 是 true 但不共用，代码里用 `sharesMachine()` 区分。删对话时连盘一起删。
 - 步骤在 `skills/posix-check/scripts/drill.mjs`，在机器里干活的是 `check.py`，都不知道自己在哪一边。开始时放的文件是固定种子生成的，
@@ -243,21 +256,14 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 
 ## 两家到底差在哪
 
-都是真机测的，E2B 是免费版。对比时两家走同一套步骤，E2B 没有的接口用机器里的 systemd 补上。
+对比里 E2B 用 JuiceFS 的 `~`，Sprites 用自带的盘，结果表在 README「E2B 对比 Sprites」。都是真机测的，E2B 是免费版。E2B 没有的接口用机器里的 systemd 补上。
 
-| 事情 | E2B | Sprites |
-| --- | --- | --- |
-| 程序崩了自己重启 | 能，自己写 systemd 服务 | 能，登记一次服务 |
-| 睡着时被网址叫醒 | 能，约 0.5 秒（要开 `autoResume`） | 能，约 2 到 3 秒 |
-| 睡着时到点自己干活 | **不能**，机器里的定时器也停了，要外面有人叫 | 能，平台自带的定时器会叫醒它 |
-| 一直开着 | **最多 1 小时**（Pro 24 小时），暂停后重新计时 | 没有上限 |
-| 退回存档 | 只能开新机器，**网址会变** | 原地退回，网址不变 |
-| 整台没了 | 盘也没了，从 R2 拿回来 | 一样 |
-
-自带的盘不算差别：两家睡着再醒都在，删了都没。跨机器、跨两家要用的文件放 R2。
-
-- 「E2B 对比 Sprites」按键：`createComparison` 一次建两条对话，`threads.pair_id` 相同。页面看到成对的就左右并排（网址带 `solo` 只看一条），
-  空的成对对话一打开就自己发出 `/personal-assistant`（`COMPARE`，在 `lib/types.ts`）。这两条里跑 `run_drill` 不用再批准，别的操作照旧。
+- 程序崩了自己重启、睡着时被网址叫醒，两家都能（E2B 约 0.5 秒，要开 `autoResume`；Sprites 约 2 到 3 秒），所以不放进对比。
+- 「换机器丢数据」接上 JuiceFS 后不算 E2B 的短处了，已经去掉；Sprites 自带的盘反而会随机器一起没。Sprites 也能选 JuiceFS，那样就不会。
+- 2026-12-31 查过文档：E2B 的连开上限是 Hobby 1 小时、Pro 24 小时，暂停再叫醒会重新计时，没有找到能叫醒睡着机器的定时功能；存档只能开成新机器。
+  Sprites 有定时（cron），没写连开上限，存档不含内存。连开 25 小时没有真等过，最长等过 72 分钟。
+- 成对的对话左右并排（网址带 `solo` 只看一条），空的成对对话一打开就自己发第一句。这两条里跑 `run_drill` 不用再批准，别的操作照旧。
+- Sprites 刚存完档就恢复，有时回 409 `sprite_operation_in_progress`，它什么都没做，`sprites.server.ts` 会等两秒再发，最多一分钟。
 - **一条对话只用自己那台机器**，不在一条对话里同时跑两家，这是用户定的。
 - 步骤写在 `skills/personal-assistant/scripts/drill.mjs`，由**后端**执行（`run_drill`，`src/drills/`），因为要用服务商的钥匙；
   里面不许分是哪一家。同目录的 `.py` 放进机器里跑。能对机器做的动作在 `box.server.ts`。跑完或停下都会把装的服务和定时收拾掉。

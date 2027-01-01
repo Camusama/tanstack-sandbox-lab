@@ -3,10 +3,15 @@ const secs = (value) => (value < 0.95 ? `${Math.max(value, 0.01).toFixed(2)} 秒
 
 /** 用机器的普通用户跑，和平时一样 */
 const as = (box, tail) => `runuser -u "$(stat -c %U ${box.root()})" -- bash -lc '${tail}'`
-const check = async (box, notes, what) => JSON.parse((await box.run(as(box, `python3 /opt/drill/check.py ${notes.folder} ${what}`), 400)).split('\n').at(-1))
+/** 脚本自己报做过哪些命令，照样记下来给页面看 */
+const check = async (box, notes, what) => {
+  const { did, ...result } = JSON.parse((await box.quiet(as(box, `python3 /opt/drill/check.py ${notes.folder} ${what}`), 400)).split('\n').at(-1))
+  for (const { at, ms, what, out } of did) box.note(what, out, at, ms)
+  return result
+}
 const put = async (box) => {
   await box.put('check.py')
-  await box.run('chmod 755 /opt/drill')
+  await box.quiet('chmod 755 /opt/drill')
 }
 
 /** 做对了、也没慢到碍事就是 ok */
@@ -35,7 +40,7 @@ export const steps = [
     async run(box, notes) {
       await put(box)
       // 两边是同一个路径。再跑一遍就换一个文件夹，跑完不删：改到一半是什么样，可以打开看
-      notes.folder = await box.run(`cd ${box.root()}; d=demo; n=2; while [ -e $d ]; do d=demo-$n; n=$((n+1)); done; echo $PWD/$d`)
+      notes.folder = await box.quiet(`cd ${box.root()}; d=demo; n=2; while [ -e $d ]; do d=demo-$n; n=$((n+1)); done; echo $PWD/$d`)
       const { right, seconds, error, fingerprint } = await check(box, notes, 'start')
       if (!right) throw new Error(`没放好：${error ?? ''}`)
       notes.fingerprint = fingerprint
@@ -43,6 +48,16 @@ export const steps = [
     },
   },
   { group: { title: '做不做得对' }, ...timed('给一个文件起第二个名字（硬链接）', 'link', 5, '，改一边，另一边也变') },
+  {
+    title: '一个程序在更新配置文件，另外 12 个同时在读，最多试 60 秒',
+    async run(box, notes) {
+      const { writes, reads, missing, broken, error } = await check(box, notes, 'swap')
+      if (error) return { state: 'bad', text: `做不了：${error}` }
+      return missing || broken
+        ? { state: 'bad', text: `更新到第 ${writes} 次，有程序读的时候${missing ? '文件不见了' : '读到一半'}` }
+        : { state: 'ok', text: `更新 ${writes} 次，读 ${reads} 次，每次都是完整的` }
+    },
+  },
   {
     title: '权限、软链接、同一台机器上的文件锁',
     async run(box, notes) {
@@ -54,14 +69,16 @@ export const steps = [
   {
     title: '给 40 张照片的文件夹改名，10 秒后断机，换一台看',
     async run(box, notes) {
-      await box.run(`rm -f /tmp/posix-*; setsid nohup ${as(box, `exec python3 /opt/drill/check.py ${notes.folder} rename`)} >/dev/null 2>&1 </dev/null &`)
-      for (let i = 0; (await box.run('[ -e /tmp/posix-started ] && echo 开始了 || true')) === ''; i++) {
+      await box.quiet(`rm -f /tmp/posix-*; setsid nohup ${as(box, `exec python3 /opt/drill/check.py ${notes.folder} rename`)} >/dev/null 2>&1 </dev/null &`)
+      for (let i = 0; (await box.quiet('[ -e /tmp/posix-started ] && echo 开始了 || true')) === ''; i++) {
         if (i > 60) throw new Error('账一直记不上，没开始改名')
         await box.wait(1)
       }
+      const started = Date.now()
       await box.wait(10)
-      notes.before = Number(await box.run('cat /tmp/posix-count 2>/dev/null || echo 0'))
-      const renamed = await box.run('cat /tmp/posix-renamed 2>/dev/null || true')
+      notes.before = Number(await box.quiet('cat /tmp/posix-count 2>/dev/null || echo 0'))
+      const renamed = await box.quiet('cat /tmp/posix-renamed 2>/dev/null || true')
+      box.note('mv 照片 照片-2026 &\n# 同时另一个程序在往 ledger.db 里一笔一笔记账\nsleep 10', renamed ? `mv 用了 ${secs(Number(renamed))}，账记到第 ${notes.before} 笔` : `10 秒了，mv 还没做完，账记到第 ${notes.before} 笔`, started)
       await box.crash()
       await put(box)
       notes.after = await check(box, notes, 'after')
@@ -95,6 +112,16 @@ export const steps = [
   },
   timed('往 50 MB 的日志末尾加 5 行，每行都落盘', 'append', 3, ''),
   timed('SQLite 记 10 笔账', 'database', 5, '，一笔不少'),
+  {
+    title: '4 个人同时往一个 Git 仓库提交，最多等 30 秒',
+    async run(box, notes) {
+      const { finished, saved, seconds, error } = await check(box, notes, 'together')
+      if (error) return { state: 'bad', text: `做不了：${error}` }
+      return finished && saved === 4
+        ? { state: seconds > 10 ? 'warn' : 'ok', text: `${secs(seconds)}，4 个都提交好了` }
+        : { state: 'warn', text: `30 秒只成了 ${saved} 个。仓库没坏，是每次提交太慢，锁一直占着，别人只能等` }
+    },
+  },
   limited('Git 提交 3 次，最多等 30 秒', 'git', 10, '提交完'),
   limited('npm 装 express，最多等 30 秒', 'npm', 20, '装好'),
 ]

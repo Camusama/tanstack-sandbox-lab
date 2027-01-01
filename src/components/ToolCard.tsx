@@ -1,7 +1,8 @@
 import type { ChatInterrupt } from '@tanstack/ai-client'
 import type { UIMessage } from '@tanstack/ai-react'
-import type { DrillRow, SkillProgress } from '../lib/types'
+import type { DrillRow, SkillProgress, Traffic } from '../lib/types'
 import { DrillSteps } from './DrillSteps'
+import { trafficLine, TrafficView } from './TrafficView'
 import { Button } from './ui'
 
 type Part = UIMessage['parts'][number]
@@ -199,6 +200,9 @@ export function ToolCard({
               ? '进行中'
               : '没做完'
   const link = field(output, 'url')
+  /** 这条命令让挂载程序给 R2 发了什么 */
+  const r2 = (output as { r2?: Traffic } | undefined)?.r2
+  const ms = Number(field(output, 'ms'))
   const steps = call.name === 'run_drill' ? ((output as { rows?: Array<DrillRow> } | undefined)?.rows ?? rows) : undefined
   const tone = pending || interrupted || replaced
     ? 'text-warn'
@@ -255,8 +259,14 @@ export function ToolCard({
               <Output value={output} />
             </div>
           )}
+          {r2 && <div className="text-xs"><TrafficView traffic={r2} /></div>}
         </div>
       </details>
+      {r2 && (
+        <p className="px-3 pb-2 text-xs text-muted">
+          用了 {(ms / 1000).toFixed(1)} 秒。{trafficLine(r2)}
+        </p>
+      )}
       {steps && <DrillSteps rows={steps} stopped={!busy} />}
       {progress && <Progress value={progress} done={done || !busy} />}
       {/^http:/.test(link) && (

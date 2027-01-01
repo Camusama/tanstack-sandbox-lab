@@ -84,7 +84,7 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
       <div className="space-y-3 p-4">
         <p>
           {computer
-            ? '现在没有机器，你的 ~ 还在盘上。要用时会自动开一台，把 ~ 接回来，也可以现在就开。'
+            ? thread.mount === 'own' ? '现在没有机器。要用时会自动开一台，~ 就在它自己的盘上。' : '现在没有机器，你的 ~ 还在盘上。要用时会自动开一台，把 ~ 接回来，也可以现在就开。'
             : `这条对话在 ${provider.label} 现在没有机器。让它跑命令时会自动开，也可以现在就开。只聊天、读写文件用不着机器。工作区在 R2 里，开机时挂上。`}
         </p>
         <Button look="primary" onClick={() => start.mutate()} disabled={busy}>
@@ -111,12 +111,12 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
           <div className="space-y-2">
             <p>
               {computer
-                ? '先停掉里面的程序、存好家目录，再扔掉这台机器。下次用时开一台新的，家目录原样接回来；装在家目录外面的软件不会回来。'
+                ? thread.mount === 'own' ? '~ 在这台机器自己的盘上，扔掉机器，里面的东西就都没了，找不回来。' : '先停掉里面的程序、存好家目录，再扔掉这台机器。下次用时开一台新的，家目录原样接回来；装在家目录外面的软件不会回来。'
                 : '删掉这台机器和它的存档？工作区的文件在 R2 里，不会删；装过的软件不会回来。'}
             </p>
             <div className="flex gap-2">
               <Button look="danger" onClick={() => destroy.mutate()} disabled={busy}>
-                {computer ? (destroy.isPending ? '正在存…' : '存好扔掉') : destroy.isPending ? '正在删…' : '删除'}
+                {computer ? (destroy.isPending ? '正在存…' : thread.mount === 'own' ? '扔掉' : '存好扔掉') : destroy.isPending ? '正在删…' : '删除'}
               </Button>
               <Button onClick={() => setConfirm(null)} disabled={busy}>
                 {computer ? '先不' : '不删'}

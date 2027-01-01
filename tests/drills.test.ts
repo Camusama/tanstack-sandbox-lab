@@ -8,7 +8,7 @@ import { threadStore } from '../src/store/threads.server'
 
 const setup = () => {
   const tidy = vi.fn(async () => {})
-  return { tidy, open: async () => ({ tidy }) as unknown as Box }
+  return { tidy, open: async () => ({ tidy, take: () => [], count: async () => async () => null }) as unknown as Box }
 }
 
 test('一步没跑成，后面的不做，已经有的结果留着，装的东西照样收拾', async () => {

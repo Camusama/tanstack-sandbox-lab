@@ -1,4 +1,4 @@
-"""记账本：账存在机器自己盘上的 SQLite，会被故意弄坏，再退回存档。"""
+"""记账本：账存在同一个文件夹的 SQLite 里。"""
 import json, os, pathlib, sqlite3
 from http.server import BaseHTTPRequestHandler, HTTPServer
 

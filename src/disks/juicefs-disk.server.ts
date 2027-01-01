@@ -16,7 +16,7 @@ import { serial } from '../lib/serial'
 import { quote } from '../machines/commands.server'
 import { r2Endpoint, shortKey } from '../store/r2.server'
 import type { Bucket, R2Config } from '../store/r2.server'
-import { diskTable, PREPARE, stopUsers, volumeOf } from './common.server'
+import { asRoot, diskTable, PREPARE, runningCommand, stopUsers, volumeOf } from './common.server'
 import type { DiskClient } from './disk'
 
 const JUICEFS = {
@@ -120,6 +120,22 @@ export function juiceDisks(db: DatabaseSync, config: R2Config, bucket: Bucket): 
         if (newest && older.length) await bucket.remove(older)
         return true
       }),
+
+    // 它自己记着每种请求发了几个、共花多久。写是在后台传的，程序不用等
+    async traffic(handle, mark) {
+      const now = await asRoot(handle, `grep -E '^juicefs_object_request_durations_histogram_seconds_[A-Z]+_(total|sum) ' ${LAB}/home/volume/.stats || true`)
+      const read = (text: string) =>
+        new Map(text.split('\n').filter(Boolean).map((line) => [line.slice(line.indexOf('seconds_') + 8, line.indexOf(' ')), Number(line.slice(line.indexOf(' ')))] as const))
+      if (mark === null) return { mark: now, traffic: null }
+      const [before, after] = [read(mark), read(now)]
+      const grown = (name: string) => (after.get(name) ?? 0) - (before.get(name) ?? 0)
+      const calls = [...after.keys()]
+        .filter((name) => name.endsWith('_total') && grown(name) > 0)
+        .map((name) => name.replace('_total', ''))
+        .map((method) => ({ method, count: grown(`${method}_total`), ms: Math.round(grown(`${method}_sum`) * 1000) }))
+      return { mark: now, traffic: { calls, waitedMs: null, first: [] } }
+    },
+    mountCommand: (handle) => runningCommand(handle, `^${LAB}/juicefs mount`),
 
     expiring: (id) => Number(table.row(id).key_until) - Date.now() < RENEW_MS,
 

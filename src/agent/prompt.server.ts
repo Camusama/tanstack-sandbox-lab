@@ -1,14 +1,23 @@
-import { HOME_DIR, MOUNT_LABELS, STORE_MOUNT } from '../lib/types'
-import type { StoreFile, Thread } from '../lib/types'
+import { HOME_DIR, STORE_MOUNT } from '../lib/types'
+import type { StoreFile, Thread, TrialMount } from '../lib/types'
 import { providerInfo, providerRoot } from '../machines/providers.server'
+
+const HOMES_ARE: Record<TrialMount, string> = {
+  s3fs: '用 s3fs 挂的 R2，一个文件就是桶里的一个对象',
+  juicefs: '用 JuiceFS 挂的 R2，文件切成块存，目录和文件名单独记',
+  own: '就在这台机器自己的盘上',
+}
 
 export function systemPrompt(thread: Thread, store: Array<StoreFile>): string {
   const { label, previewPort } = providerInfo(thread.provider)
   /** 工作区、机器断了怎么办：两种对话说法不同，别的都一样 */
   const place = thread.mount
     ? [
-        `这条对话是「s3fs 对比 JuiceFS」的 ${MOUNT_LABELS[thread.mount]} 那一边：一整个 ~（${HOME_DIR}）用 ${thread.mount === 's3fs' ? 's3fs 挂 R2，一个文件就是桶里的一个对象' : 'JuiceFS 挂 R2，文件切成块存，目录和文件名单独记'}。这是临时的 ~，不是用户平时那个。命令默认在这里跑，路径用相对路径。`,
-        '机器是这条对话自己的，中途断了会自动换一台，挂回同一个 ~。工具结果里有 interrupted 或 notice 就说明换过：先看已经有什么，再接着做。',
+        `~（${HOME_DIR}）是这条对话自己的，不是用户平时那个，${HOMES_ARE[thread.mount]}。命令默认在这里跑，路径用相对路径。`,
+        thread.mount === 'own'
+          ? '机器没了，~ 也就没了。工具结果里有 interrupted 或 notice 就说明换过机器，里面是空的，要从头做，并且告诉用户。'
+          : '机器中途断了会自动换一台，挂回同一个 ~。工具结果里有 interrupted 或 notice 就说明换过：先看已经有什么，再接着做。',
+        ...(thread.mount === 's3fs' ? ['装依赖会很慢，用户是来看它有多慢、哪里不行的：照做，不要绕开 ~ 装到别处，命令的超时给到上限，做完说用了多久。'] : []),
       ]
     : thread.computer
     ? [

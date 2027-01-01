@@ -8,7 +8,8 @@ export const R2_PROVIDERS = ['e2b', 'sprites'] as const satisfies ReadonlyArray<
 export const APPROVAL_MODES = ['ask', 'auto'] as const
 export type ApprovalMode = (typeof APPROVAL_MODES)[number]
 
-export const TRIAL_MOUNTS = ['s3fs', 'juicefs'] as const
+/** own：机器自带的盘 */
+export const TRIAL_MOUNTS = ['s3fs', 'juicefs', 'own'] as const
 export type TrialMount = (typeof TRIAL_MOUNTS)[number]
 
 export interface Thread {
@@ -16,11 +17,11 @@ export interface Thread {
   title: string
   provider: ProviderId
   approval: ApprovalMode
-  /** 「E2B 对比 Sprites」一起建的两条对话，这个值相同。平时是 null */
+  /** 「对比」一起建的两条对话，这个值相同。平时是 null */
   pairId: string | null
-  /** 用「我的电脑」：和别的这类对话共用一台机器和一个家目录。新对话默认是它。false 是独立机器，一条对话一台。Archil 上的都是 true */
+  /** 用「我的电脑」：和别的这类对话共用一台机器和一个家目录。新对话默认是它。false 是以前建的独立机器（工作区用 rclone 挂 R2），现在页面上不再建。Archil 上的都是 true */
   computer: boolean
-  /** 「s3fs 对比 JuiceFS」里这一边的 ~ 怎么挂。平时是 null */
+  /** 这条对话自己的 ~ 怎么挂：单独选的，或者对比的一边。平时共用的那个是 null */
   mount: TrialMount | null
   createdAt: number
   updatedAt: number
@@ -90,7 +91,7 @@ export const sharesMachine = ({ computer, mount }: Pick<Thread, 'computer' | 'mo
 
 /** 对比用的 skill 会把机器弄断、退回存档，只能在自己有一台机器的对话里跑 */
 export const ownMachineOnly = ({ scripts }: Pick<SkillInfo, 'scripts'>) => scripts.includes('scripts/drill.mjs')
-export const OWN_MACHINE = '它会把机器弄断，不能在共用的「我的电脑」上跑，点「独立机器」开一条再用'
+export const OWN_MACHINE = '它会把机器弄断，不能在共用的「我的电脑」上跑，点「新对话」，打开「对比」再用'
 
 /** 脚本跑着时报的进度：要么是几条并行的活，要么是一行字 */
 export interface SkillProgress {
@@ -107,6 +108,26 @@ export interface SkillProgress {
   line?: string
 }
 
+/** 挂载程序真的发给 R2 的请求 */
+export interface Traffic {
+  calls: Array<{ method: string; count: number; ms: number }>
+  /** 有请求在路上、还没回来的时间。null = 在后台传，程序不用等 */
+  waitedMs: number | null
+  /** 最前面的几个，不含 shell */
+  first: Array<{ at: number; method: string; path: string; status: number; ms: number }>
+  /** 开终端时读 .bashrc 这些的，算在总数里，没列在 first 里 */
+  shell?: number
+}
+
+/** 对比时真的做过的一件事：一条命令，或者对服务商接口的一次调用 */
+export interface DrillEntry {
+  at: number
+  machine: string
+  what: string
+  out: string
+  ms: number
+}
+
 /** 对比任务的一步。两家各在自己的对话里走同样的步骤 */
 export interface DrillRow {
   title: string
@@ -115,14 +136,24 @@ export interface DrillRow {
   /** ok 扛住了；warn 能用但有代价；bad 没扛住；info 只是交代发生了什么 */
   state: 'waiting' | 'running' | 'ok' | 'warn' | 'bad' | 'info'
   text: string
+  /** 哪里是模拟的，空 = 都是真的 */
+  simulated?: string
+  log?: Array<DrillEntry>
+  traffic?: Traffic
 }
 
-/** 对比建好两条对话后，各自发的第一句话。providers 是「E2B 对比 Sprites」，mounts 是「s3fs 对比 JuiceFS」 */
-export const COMPARE = {
-  providers: { title: '7×24 小时助手', message: '/personal-assistant' },
-  mounts: { message: '/posix-check' },
+/** 对比建好两条对话后，各自发的第一句话：两家不同就比机器，同一家就比 ~ 的挂法 */
+export const COMPARE = { providers: '/personal-assistant', mounts: '/posix-check' }
+export const MOUNT_LABELS: Record<TrialMount, string> = { s3fs: 's3fs', juicefs: 'JuiceFS', own: '自带的盘' }
+
+/** 新对话里选的一边：哪家的机器，~ 放在哪 */
+export interface Side {
+  provider: ProviderId
+  /** Archil 只有它自己的盘，是 null */
+  mount: TrialMount | null
 }
-export const MOUNT_LABELS: Record<TrialMount, string> = { s3fs: 's3fs', juicefs: 'JuiceFS' }
+/** 每家能选的 ~，第一个是默认 */
+export const HOMES: Record<ProviderId, ReadonlyArray<TrialMount>> = { e2b: ['juicefs', 's3fs'], sprites: ['own', 'juicefs'], archil: [] }
 
 /** 消息开头的 `/名字`，点名用哪个 skill */
 export const SLASH = /^\/([a-z0-9-]*)(?=\s|$)/

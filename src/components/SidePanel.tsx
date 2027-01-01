@@ -62,7 +62,7 @@ export function SidePanel({
         </div>
         <p className="text-xs text-muted">
           {thread.mount
-            ? `${MOUNT_LABELS[thread.mount]}。两边要用同样的机器，不能换。`
+            ? `~：${MOUNT_LABELS[thread.mount]}。是这条对话自己的，想换就新建一条。`
             : thread.computer && change.isPending
             ? '正在存好家目录，再换过去…'
             : provider.missing ||
