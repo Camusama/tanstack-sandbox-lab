@@ -15,7 +15,7 @@ export function systemPrompt(thread: Thread, store: Array<StoreFile>): string {
         `${
           thread.provider === 'archil'
             ? '家目录就在 Archil 的盘上，写进去约一秒就存好了。Claude Code、Node、Python、Go、Rust、Docker 系统里已经有。用户现在是免费档，机器只连得上软件源、GitHub 这类代码托管和大模型接口，别的网站连不上，包括 claude.ai 和 X，所以 Claude Code 只能用 API 钥匙，不能用网页账号登录：遇到就直接告诉用户是这个原因，不要反复试。'
-            : '家目录在命令结束后存到 R2，长命令每隔一分钟左右存一次。机器突然断了，会丢最后这一小段。'
+            : '家目录是挂上来的盘，写进去几秒就存好了；一次写几千个小文件要等一两分钟。刚换机器时，第一次读的文件要现取，会慢一些。'
         }工具结果里有 interrupted 或 notice 就说明换过机器：先看已经有什么，从断的地方接着做，最后告诉用户断过一次。`,
       ]
     : [

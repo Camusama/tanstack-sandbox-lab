@@ -7,6 +7,9 @@ export function openDatabase(file: string): DatabaseSync {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;')
+  // 上一版的盘是另一种存法，没有人用过就换成新的表
+  const old = db.prepare('PRAGMA table_info(disks)').all().some(({ name }) => name === 'token')
+  if (old && !db.prepare('SELECT 1 FROM disks').get()) db.exec('DROP TABLE disks')
   db.exec(SCHEMA_SQL)
   // 老库里没有这几列
   const columns = db.prepare('PRAGMA table_info(threads)').all().map(({ name }) => name)

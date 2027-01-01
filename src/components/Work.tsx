@@ -27,14 +27,12 @@ function describeHome(event: Exclude<WorkEvent, { kind: 'edited' }>): { tone: ke
     case 'started':
       return { tone: 'plain', text: `开了机器 ${machine}，挂上新的家目录` }
     case 'saved':
-      return { tone: 'plain', text: `家目录存进 R2，共 ${event.files} 个文件` }
     case 'failed':
-      return { tone: 'danger', text: `家目录没存成：${event.message}` }
+      return { tone: 'danger', text: `家目录没存成：${event.kind === 'failed' ? event.message : ''}` }
     case 'lost':
       return { tone: 'warn', text: `机器 ${machine} 断了` }
     case 'restored':
-      if (event.provider === 'archil') return { tone: 'ok', text: `新机器 ${machine} 挂上同一个家目录` }
-      return { tone: 'ok', text: `新机器 ${machine} 接回家目录，${event.files} 个文件，是 ${clock(event.savedAt)} 存的` }
+      return { tone: 'ok', text: `新机器 ${machine} 挂上同一个家目录` }
     case 'deleted':
       return { tone: 'plain', text: `存好家目录，扔了机器 ${machine}` }
   }

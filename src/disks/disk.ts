@@ -6,11 +6,8 @@ export interface Disk {
   name: string
   /** 现在挂在哪台机器上；null = 没挂 */
   mountedOn: string | null
-  /** 上次全部写进固定存储是什么时候；null = 还是空盘 */
-  syncedAt: number | null
-  /** live 的盘不去数，是 0 */
-  files: number
-  bytes: number
+  /** 这次之前就挂过，里面有东西 */
+  used: boolean
 }
 
 export interface MountOptions {
@@ -22,11 +19,10 @@ export interface MountOptions {
  * 盘的接口，名字和用法照 Archil：
  *   disks.create / get / list / delete   和它的 TypeScript SDK（npm 包 disk）同名
  *   mount / sync / unmount               和机器里的 `archil mount|sync|unmount` 同义，mount 等于带 --exclusive
- * 两种实现：archil-disk.server.ts 就是 Archil 的盘；r2-disk.server.ts 是机器本地盘加存到 R2，给 E2B 和 Sprites 用。
+ * 两种实现：archil-disk.server.ts 就是 Archil 的盘；juicefs-disk.server.ts 用 JuiceFS 加 R2 做出一样的，给 E2B 和 Sprites 用。
+ * 写进去的东西几秒内自己会到固定存储，机器突然没了最多丢这几秒。
  */
 export interface DiskClient {
-  /** 写进去就在固定存储里，不用隔一阵 sync 一次 */
-  live?: boolean
   disks: {
     create: (request: { name: string }) => Promise<Disk>
     get: (id: string) => Promise<Disk>
@@ -35,8 +31,10 @@ export interface DiskClient {
   }
   /** 把盘挂到机器的一个目录。已经挂好了就什么也不做，返回 false。同一时间只能挂在一台上 */
   mount: (handle: SandboxHandle, diskId: string, mountpoint: string, options?: MountOptions) => Promise<boolean>
-  /** 把到现在为止的改动都写进固定存储。没有改动返回 false */
-  sync: (handle: SandboxHandle, mountpoint: string) => Promise<boolean>
+  /** 等到现在为止的改动都写进固定存储。平时不叫它也会自己写，晚几秒而已 */
+  sync: (handle: SandboxHandle, mountpoint: string) => Promise<void>
+  /** 挂着的机器手里的钥匙快到期了，要再 mount 一次换新的 */
+  expiring?: (diskId: string) => boolean
   /** 停掉还在用这个目录的程序，全部写进固定存储，再卸下来 */
   unmount: (handle: SandboxHandle, mountpoint: string) => Promise<void>
 }

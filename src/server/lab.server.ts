@@ -9,7 +9,7 @@ import { machineService } from '../machines/machines.server'
 import { archilStore } from '../machines/archil.server'
 import { ARCHIL_COMPUTER, COMPUTER, computerService } from '../machines/computer.server'
 import { archilDisks } from '../disks/archil-disk.server'
-import { r2Disks } from '../disks/r2-disk.server'
+import { juiceDisks } from '../disks/juicefs-disk.server'
 import { machineMounts } from '../machines/mounts.server'
 import { archilConfig, providerInfo } from '../machines/providers.server'
 import { startTicking, watchService } from '../watches/watches.server'
@@ -24,7 +24,7 @@ function build() {
   const mounts = machineMounts(config, store)
   const watches = watchService(db)
   startTicking(watches)
-  const computer = computerService(db, work, r2Disks(db, config, bucket), machineMounts(config, store, { workspace: false }))
+  const computer = computerService(db, work, juiceDisks(db, config, r2Bucket({ ...config, prefix: '' })), machineMounts(config, store, { workspace: false }))
   // 没填钥匙也建得出来，用到时才连
   const onArchil = () => computerService(db, work, archilDisks(archilConfig()), archilStore(store), { key: ARCHIL_COMPUTER })
   const archilComputer = providerInfo('archil').missing ? null : onArchil()

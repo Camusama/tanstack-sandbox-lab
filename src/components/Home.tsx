@@ -8,7 +8,7 @@ import type { ProviderInfo, Thread } from '../lib/types'
 import { interruptMachine } from '../server/functions'
 import { Code, InfoButton, Source } from './InfoButton'
 import { Button, ErrorNote } from './ui'
-import { clock, EventLog, size } from './Work'
+import { EventLog } from './Work'
 
 /** 从 archil.server.ts 和 archil-disk.server.ts 里摘出来的，同上 */
 const ARCHIL = `import { Archil } from 'disk'
@@ -24,7 +24,7 @@ await machine.exec('claude --version')
 await machine.stop()
 await machine.delete()`
 
-/** 从 disk.ts、computer.server.ts 和 r2-disk.server.ts 里摘出来的，去掉了出错处理。改了那边要一起改这里 */
+/** 从 disk.ts、computer.server.ts 和 juicefs.py 里摘出来的，去掉了出错处理。改了那边要一起改这里 */
 const API = `// 接口照 Archil：先有盘，再挂到机器的一个目录
 const { id } = await disks.create({ name: 'home' })
 
@@ -32,15 +32,15 @@ await mount(handle, id, '${HOME_DIR}')    // archil mount <盘> ${HOME_DIR} --ex
 await sync(handle, '${HOME_DIR}')         // archil sync ${HOME_DIR}
 await unmount(handle, '${HOME_DIR}')      // archil unmount ${HOME_DIR}`
 
-const INSIDE = `// 平时 ${HOME_DIR} 就是机器本地盘上的普通目录，文件锁、改名、权限都是真的
-// mount：从 R2 取回最新的一份
-restic restore latest --target /
+const INSIDE = `// mount：取回最新一版元数据，挂上。文件内容用到才从 R2 取
+curl …/<盘>/checkpoints/<最新一版>.db.gz | gunzip > meta.db
+juicefs mount --writeback sqlite3://meta.db volume
+mount --bind volume/home ${HOME_DIR}
 
-// sync：先边跑边传变了的块，再让程序停两三秒，存下同一刻的样子
-restic backup ${HOME_DIR}
-kill -STOP <正在用家目录的程序>
-restic backup ${HOME_DIR}
-kill -CONT <正在用家目录的程序>`
+// 挂着的时候每秒看一眼，有改动就发布一版
+给 meta.db 拍一张快照
+等快照用到的块都传到 R2          // 少了这一步，断机时文件会坏
+把快照传成 checkpoints/<世代>/<编号>.db.gz`
 
 function HomeInfo({ disk, archil }: { disk: string | undefined; archil: boolean }) {
   const store = useQuery(storeQuery).data
@@ -67,9 +67,10 @@ function HomeInfo({ disk, archil }: { disk: string | undefined; archil: boolean 
       <section className="space-y-1">
         <h3 className="font-medium">在哪</h3>
         <p>
-          加密存在 Cloudflare R2 的{' '}
+          用 JuiceFS 切成块，存在 Cloudflare R2 的{' '}
           <span className="font-mono text-xs break-all">
-            {store && `${store.bucket}/${store.prefix}`}disks/{disk}
+            {store && `${store.bucket}/${store.prefix.replaceAll('/', '-')}`}
+            {disk}
           </span>
           ，机器只是临时借来的。
         </p>
@@ -82,7 +83,7 @@ function HomeInfo({ disk, archil }: { disk: string | undefined; archil: boolean 
       </section>
       <section className="space-y-2">
         <h3 className="font-medium">
-          机器里实际做的 <Source>src/disks/r2-disk.server.ts</Source>
+          机器里实际做的 <Source>src/disks/juicefs.py</Source>
         </h3>
         <Code>{INSIDE}</Code>
       </section>
@@ -117,7 +118,6 @@ export function HomeSection({
     onSettled: onChange,
   })
   const events = work?.events ?? []
-  const save = work?.save
   const gone = sandboxId !== null && (events[0]?.kind === 'lost' || cut.data === sandboxId)
 
   return (
@@ -133,20 +133,14 @@ export function HomeSection({
               <code className="font-mono">{HOME_DIR}</code>，这才是电脑本身
             </p>
             <p className="text-xs text-muted">
-              {archil
-                ? `Archil 的盘 ${work?.disk ?? ''}`
-                : save
-                ? `${save.count} 个文件，${size(save.size)}，${clock(save.at)} 存进 R2`
-                : '还是空的'}
+              {archil ? 'Archil 的盘' : 'JuiceFS 挂的 R2，盘'} {work?.disk}
             </p>
           </div>
         </div>
         <p className="flex items-center gap-2.5 px-3 text-xs text-muted">
           <ArrowDownUp size={14} aria-hidden className="shrink-0" />
           <span>
-            {archil
-              ? '一直挂着，写进去约一秒就存好；换机器时挂上同一块'
-              : '命令跑完就存，长命令一分钟左右存一次；换机器时接回来'}
+            一直挂着，写进去{archil ? '约一秒' : '几秒'}就存好；换机器时挂上同一块
           </span>
         </p>
         <div className="flex items-start gap-2.5 rounded-md border border-line px-3 py-2">
@@ -160,7 +154,7 @@ export function HomeSection({
         </div>
       </div>
       <p className="text-xs text-muted">
-        睡着 {COMPUTER_IDLE_HOURS} 小时没人用，{archil ? '就扔掉机器，家目录还在盘上' : '会存好家目录、扔掉机器'}。
+        睡着 {COMPUTER_IDLE_HOURS} 小时没人用，就扔掉机器，家目录还在盘上。
       </p>
       {sandboxId &&
         (gone ? (
@@ -169,7 +163,7 @@ export function HomeSection({
           </Button>
         ) : asking ? (
           <div className="space-y-2 text-[13px]">
-            <p>立刻关掉这台机器，不存。{archil ? '最后一两秒写的' : '上次存完以后的改动'}可能会没有。共用这台电脑的对话都会断一下。</p>
+            <p>立刻关掉这台机器，不存。最后几秒写的可能会没有。共用这台电脑的对话都会断一下。</p>
             <div className="flex gap-2">
               <Button look="danger" onClick={() => cut.mutate(sandboxId)} disabled={cut.isPending}>
                 {cut.isPending ? '正在断开…' : '断开'}

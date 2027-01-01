@@ -40,10 +40,8 @@ export function describeRecovery({ lost, save }: Recovery, computer = false): st
   if (computer)
     return [
       lost ? '原来的机器断了，已经换了一台新的。' : '换了一台新机器。',
-      save?.live
-        ? `家目录一直在盘上，已经接回来${lost ? '，断之前最后一两秒写的可能没有了' : ''}。`
-        : save
-        ? `家目录接回来了，${save.count} 个文件，是 ${time} 存的${lost ? '，那以后的改动没有了' : ''}。`
+      save
+        ? `家目录一直在盘上，已经接回来${lost ? '，断之前最后几秒写的可能没有了' : ''}。`
         : '家目录是新的，里面还没有东西。',
       '装在家目录外面的软件和起过的服务都没有了；有 ~/startup.sh 的话正在后台重跑，日志在 ~/startup.log。',
     ].join('')

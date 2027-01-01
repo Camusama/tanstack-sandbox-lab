@@ -54,7 +54,7 @@ try {
   await step('机器突然没了，换一台接回来', async () => {
     await machines.interrupt(ARCHIL_COMPUTER, 'archil')
     const { recovery } = await machines.prepare(ARCHIL_COMPUTER, 'archil')
-    expect(recovery?.lost && recovery.save?.live && id() !== before, '没有换机器')
+    expect(recovery?.lost && recovery.save && id() !== before, '没有换机器')
   })
   await step('核对，写到一半断掉的库也是完整的', () => sh(CHECK_AFTER_CRASH))
   await step('装 VS Code（code-server）进家目录', async () => {

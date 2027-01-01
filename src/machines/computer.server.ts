@@ -21,11 +21,6 @@ import { providerEntry } from './providers.server'
 export const COMPUTER = 'computer'
 export const ARCHIL_COMPUTER = 'archil'
 const DISK_NAME = 'home'
-/** 命令一直在跑的时候，隔这么久存一次 */
-const SYNC_MS = 60_000
-/** 连着跑很多条命令时，两次之间至少隔这么久：每次存都要让程序停两三秒 */
-const GAP_MS = 15_000
-const E2B_AWAKE_MS = 10 * 60_000
 
 /** 刚挂上：告诉系统家目录在这里（ssh 只认系统里登记的），让 npm -g 装进家目录，再把用户自己要起的东西起起来 */
 const SETTLE_IN = [
@@ -61,11 +56,11 @@ export function computerService(
     })())
 
   const latest = async (): Promise<WorkSave | null> => {
-    const { syncedAt, files, bytes } = await disks.disks.get(await diskId())
-    return syncedAt === null ? null : { at: syncedAt, count: files, size: bytes, files: [], ...(disks.live ? { live: true } : {}) }
+    // 一直在盘上，只分是不是新的，不去数有多少文件
+    return (await disks.disks.get(await diskId())).used ? { at: Date.now(), count: 0, size: 0, files: [] } : null
   }
 
-  /** 存一大堆东西时别睡过去：E2B 从最后一次连接算起 2 分钟就暂停，不管里面在干什么 */
+  /** 写一大堆东西时别睡过去：E2B 从最后一次连接算起 2 分钟就暂停，不管里面在干什么 */
   const keepingAwake = async <T>(handle: SandboxHandle, task: () => Promise<T>): Promise<T> => {
     const timer = setInterval(() => void open(handle.provider as ProviderId).resume({ id: handle.id }).catch(() => undefined), 30_000)
     try {
@@ -76,9 +71,7 @@ export function computerService(
   }
 
   const syncs = new Map<string, { again: boolean; stopped: boolean }>()
-  let syncedAt = 0
-  const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
-  /** 在后台存一次。正在存就等它存完再存一次，不耽误下一条命令 */
+  /** 命令跑完，在后台等它写的都到固定存储，没写成就告诉用户。平时盘自己会写，不靠这一下 */
   const sync = async (handle: SandboxHandle): Promise<void> => {
     const running = syncs.get(handle.id)
     if (running) return void (running.again = true)
@@ -86,14 +79,9 @@ export function computerService(
     const state = { again: true, stopped: false }
     syncs.set(handle.id, state)
     try {
-      while (state.again) {
-        await pause(Math.max(0, syncedAt + GAP_MS - Date.now()))
-        if (state.stopped) return
+      while (state.again && !state.stopped) {
         state.again = false
-        const changed = await keepingAwake(handle, () => disks.sync(handle, HOME_DIR))
-        syncedAt = Date.now()
-        if (changed)
-          work.note(key, { kind: 'saved', ...where, changed: 0, removed: 0, files: (await latest())!.count, during: false })
+        await keepingAwake(handle, () => disks.sync(handle, HOME_DIR))
       }
     } catch (error) {
       if (state.stopped) return
@@ -113,7 +101,6 @@ export function computerService(
 
   const mount = async (handle: SandboxHandle) => {
     const id = await diskId()
-    if (disks.live) return disks.mount(handle, id, HOME_DIR)
     const { mountedOn } = await disks.disks.get(id)
     // 登记里已经没有的机器就是断掉的那台，直接接过来；还在登记里的是另一家那台，不能抢
     const force = mountedOn !== null && !registered(mountedOn)
@@ -146,11 +133,9 @@ export function computerService(
         void sync(handle)
         return 0
       },
-      during(handle) {
-        if (Date.now() - syncedAt > SYNC_MS) void sync(handle)
-      },
+      during() {},
       async detach(handle) {
-        // 卸载自己会存最后一次，排着队的就不用存了
+        // 卸载自己会写完最后的，排着队的就不用等了
         const waiting = syncs.get(handle.id)
         if (waiting) waiting.stopped = true
         await mount(handle)
@@ -165,17 +150,15 @@ export function computerService(
   return {
     machines,
 
-    /** 页面上看的：上次存了多少、断过没有 */
+    /** 页面上看的：是哪块盘、断过没有 */
     state: async (): Promise<WorkState> => ({
-      // 一直在盘上的没有「上次存」这回事，也就不去问
-      save: disks.live ? null : await latest(),
+      save: null,
       events: work.events(key),
       disk: await diskId(),
     }),
 
     /**
-     * 每分钟看一眼。醒着就存一次：开着的编辑器、后台服务不经过这里也会改文件。
-     * 睡了几小时没人用就存好、扔掉。
+     * 每分钟看一眼。睡了几小时没人用就写完、扔掉。一直醒着的，钥匙快到期就换一把。
      */
     async tend(now = Date.now()) {
       for (const provider of PROVIDER_IDS) {
@@ -186,12 +169,10 @@ export function computerService(
           if (idle >= COMPUTER_IDLE_HOURS * 3600_000) await machines.retire(key, provider)
           continue
         }
-        if (disks.live) continue
-        // E2B 每连一次就多醒 2 分钟，一直去存它就睡不着了；它没人用最多也只醒 10 分钟
-        if (provider === 'e2b' && idle > E2B_AWAKE_MS) continue
-        if ((await disks.disks.get(await diskId())).mountedOn !== sandboxId) continue
+        const id = await diskId()
+        if (!disks.expiring?.(id) || (await disks.disks.get(id)).mountedOn !== sandboxId) continue
         const handle = await open(provider).resume({ id: sandboxId })
-        if (handle) await sync(handle)
+        if (handle) await mount(handle)
       }
     },
   }

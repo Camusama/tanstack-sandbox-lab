@@ -2,7 +2,7 @@
  * Archil 的盘。用户在它的控制台建好一块，这里只用其中的 <folder>/home 当家目录，挂在 /home/me，
  * 同一时间只有一台机器能写。盘上别的东西不碰。
  *
- * 和 r2-disk 不一样，机器写的东西大约一秒内就到盘上，不用我们隔一阵存一次，所以 live 是 true。
+ * 机器写的东西大约一秒内就到盘上。
  */
 import { Archil, ArchilError } from 'disk'
 import type { SandboxHandle } from '@tanstack/ai-sandbox'
@@ -58,7 +58,7 @@ export function archilDisks(config: ArchilConfig): DiskClient {
   const toDisk = async (id: string): Promise<Disk> => {
     const [holder] = await client.sandboxes.list({ labels: homeLabel(config) })
     const used = await (await client.disks.get(id)).objectExists(`${homeFolder(config)}/.npmrc`)
-    return { id, name: 'home', mountedOn: holder?.id ?? null, syncedAt: used ? Date.now() : null, files: 0, bytes: 0 }
+    return { id, name: 'home', mountedOn: holder?.id ?? null, used }
   }
   const byHand = async (): Promise<never> => {
     throw new Error('Archil 的盘由你在它的控制台建和删')
@@ -68,7 +68,6 @@ export function archilDisks(config: ArchilConfig): DiskClient {
     if (exitCode !== 0) throw new Error((stderr.trim() || stdout.trim() || `退出码 ${exitCode}`).slice(-300))
   }
   return {
-    live: true,
     disks: { get: toDisk, list: async () => [await toDisk(config.diskId)], create: byHand, delete: byHand },
 
     /** 开机器时已经由 Archil 挂好（archil.server.ts 的 mounts），这里核对是真的挂着，不是机器自己盘上的空目录 */
@@ -79,7 +78,6 @@ export function archilDisks(config: ArchilConfig): DiskClient {
 
     async sync(handle, mountpoint) {
       await exec(handle, `archil sync ${mountpoint}`)
-      return false
     },
 
     /** 停机会先把所有写入送到盘上，再交还写入权 */

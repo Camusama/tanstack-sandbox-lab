@@ -157,8 +157,6 @@ export interface WorkSave {
   at: number
   count: number
   size: number
-  /** 一直在盘上的家目录：没有「上次存」，也没去数有多少文件 */
-  live?: boolean
   /** 前 WORK_SHOWN 个 */
   files: Array<{ path: string; size: number }>
 }
