@@ -48,6 +48,10 @@ while True:
     if random.random() < 0.1: os.remove(name)
 PY
 setsid nohup python3 .churn.py >/dev/null 2>&1 & sleep 1`
+/** 用到的都得是家目录里那份，Java 要真的编译运行一次 */
+const TOOLS = `set -e; for c in git java javac claude; do [ "$(command -v $c)" = ${HOME_DIR}/.local/bin/$c ]; done
+d=$(mktemp -d); echo 'public class A{public static void main(String[] a){System.out.println("java "+System.getProperty("java.version"));}}' > $d/A.java; javac -d $d $d/A.java; java -cp $d A
+"$JAVA_HOME/bin/java" -version 2>/dev/null; git --version; claude --version`
 const CHURN_CHECK = `python3 - <<'PY'
 import hashlib, os
 good = 0
@@ -103,13 +107,33 @@ try {
     await disks.sync(await machines.open(COMPUTER, 'e2b'), HOME_DIR)
     return `${await sh('e2b', 'du -sh .local/lib | cut -f1')}，都写到 R2 又等了 ${((Date.now() - at) / 1000).toFixed(0)} 秒`
   })
+  await step('装 Git、Java、Claude Code 进家目录', async () => {
+    await sh('e2b', `set -e; pixi global install git openjdk >/dev/null 2>&1; curl -fsSL https://claude.ai/install.sh | bash >/dev/null 2>&1`, 600)
+    return sh('e2b', TOOLS)
+  })
+  await step('页面上列得出装了什么', async () => {
+    for (let i = 0; i < 60 && !(await computer.state()).tools?.some(({ name }) => name === 'claude'); i++) await new Promise((done) => setTimeout(done, 1000))
+    const { tools = [] } = await computer.state()
+    expect(['git', 'openjdk', 'claude'].every((name) => tools.find((tool) => tool.name === name)?.version), JSON.stringify(tools))
+    return tools.map(({ name, version }) => `${name} ${version}`).join('，')
+  })
+  await step('等都写到 R2，机器突然没了，换一台直接用', async () => {
+    await disks.sync(await machines.open(COMPUTER, 'e2b'), HOME_DIR)
+    await crash()
+    return sh('e2b', TOOLS)
+  })
   await step('E2B 写完扔掉', async () => {
     await machines.retire(COMPUTER, 'e2b')
     const [disk] = await disks.disks.list()
     expect(disk!.mountedOn === null, '盘还挂着')
   })
+  await step('刚开好一台，后台还在预取时马上又扔掉', async () => {
+    await machines.open(COMPUTER, 'e2b')
+    await machines.retire(COMPUTER, 'e2b')
+  })
   await step('换到 Sprites，挂上同一个家目录', async () => void (await machines.open(COMPUTER, 'sprites')))
   await step('在 Sprites 上核对', () => sh('sprites', CHECK))
+  await step('装过的 Git、Java、Claude Code 在 Sprites 上也直接用', () => sh('sprites', TOOLS))
   await step('VS Code 自己起来了，要密码才能进', () =>
     sh('sprites', `for i in $(seq 90); do curl -s -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done; curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://127.0.0.1:8080/; echo " 等了 $i 秒"`))
   await step('另一家还登记着时不许抢盘', async () => {

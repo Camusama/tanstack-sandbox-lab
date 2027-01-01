@@ -10,9 +10,10 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import type { DiskClient } from '../disks/disk'
 import { COMPUTER_IDLE_HOURS, HOME_DIR, PROVIDER_IDS } from '../lib/types'
-import type { ProviderId, WorkSave, WorkState } from '../lib/types'
+import type { HomeTool, ProviderId, WorkSave, WorkState } from '../lib/types'
 import type { WorkStore } from '../store/work-store.server'
 import { quote } from './commands.server'
+import { listTools, PREPARE_TOOLS } from './home-tools.server'
 import { machineService } from './machines.server'
 import type { MachineMounts } from './mounts.server'
 import { providerEntry } from './providers.server'
@@ -25,11 +26,13 @@ const DISK_NAME = 'home'
 export const trialDisk = (threadId: string) => `trial-${threadId}`
 
 /** 刚挂上：告诉系统家目录在这里（ssh 只认系统里登记的），让 npm -g 装进家目录，再把用户自己要起的东西起起来 */
-const SETTLE_IN = [
+const settleIn = (provider: string) => [
   'set -e; ready=/tmp/lab-home-ready; [ ! -e $ready ] || exit 0',
   `$([ "$(id -u)" = 0 ] || echo sudo -n) sed -i -E ${quote('s#^(')}"$(id -un)"${quote(`:([^:]*:){4})[^:]*#\\1${HOME_DIR}#`)} /etc/passwd`,
   `cd ${HOME_DIR} && mkdir -p .local/bin`,
   `[ -e .npmrc ] || echo ${quote('prefix=${HOME}/.local')} > .npmrc`,
+  // Archil 免费档连不上 conda 的软件源，放了也用不了
+  ...(provider === 'archil' ? [] : [PREPARE_TOOLS]),
   `if [ -f startup.sh ]; then HOME=${HOME_DIR} setsid nohup bash -lc 'bash ~/startup.sh' > startup.log 2>&1 < /dev/null & fi`,
   'touch $ready',
 ].join('\n')
@@ -74,6 +77,15 @@ export function computerService(
     }
   }
 
+  const toolsOf = (): Array<HomeTool> => {
+    const row = db.prepare("SELECT value_json FROM metadata WHERE scope = 'home-tools' AND key = ?").get(key)
+    return row ? JSON.parse(String(row.value_json)) : []
+  }
+  const rememberTools = async (handle: SandboxHandle) => {
+    db.prepare("INSERT INTO metadata (scope, key, value_json) VALUES ('home-tools', ?, ?) ON CONFLICT (scope, key) DO UPDATE SET value_json = excluded.value_json")
+      .run(key, JSON.stringify(await listTools(handle)))
+  }
+
   const syncs = new Map<string, { again: boolean; stopped: boolean }>()
   /** 命令跑完，在后台等它写的都到固定存储，没写成就告诉用户。平时盘自己会写，不靠这一下 */
   const sync = async (handle: SandboxHandle): Promise<void> => {
@@ -85,6 +97,8 @@ export function computerService(
     try {
       while (state.again && !state.stopped) {
         state.again = false
+        // 只是给页面看的，没列出来不算出错
+        await rememberTools(handle).catch(() => undefined)
         await keepingAwake(handle, () => disks.sync(handle, HOME_DIR))
       }
     } catch (error) {
@@ -129,7 +143,7 @@ export function computerService(
         await store.attach(handle, key, root)
         await mount(handle)
         if (ready.has(handle.id)) return
-        const result = await handle.process.exec(SETTLE_IN, { cwd: '/' })
+        const result = await handle.process.exec(settleIn(handle.provider), { cwd: '/' })
         if (result.exitCode !== 0) throw new Error(`家目录没准备好：${result.stderr.trim().slice(-300)}`)
         ready.add(handle.id)
       },
@@ -167,6 +181,7 @@ export function computerService(
       save: null,
       events: work.events(key),
       disk: await diskId(),
+      tools: toolsOf(),
     }),
 
     /**

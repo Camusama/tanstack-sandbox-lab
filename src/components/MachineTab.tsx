@@ -84,7 +84,7 @@ export function MachineTab({ thread, provider }: { thread: Thread; provider: Pro
       <div className="space-y-3 p-4">
         <p>
           {computer
-            ? '电脑现在关着，没有占用机器。要用时会自动开一台，把家目录接回来，也可以现在就开。'
+            ? '现在没有机器，你的 ~ 还在盘上。要用时会自动开一台，把 ~ 接回来，也可以现在就开。'
             : `这条对话在 ${provider.label} 现在没有机器。让它跑命令时会自动开，也可以现在就开。只聊天、读写文件用不着机器。工作区在 R2 里，开机时挂上。`}
         </p>
         <Button look="primary" onClick={() => start.mutate()} disabled={busy}>

@@ -7,7 +7,7 @@ import type { Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { fenceUrls } from '../lib/markdown'
 import { machineKey, threadsQuery, watchesQuery } from '../lib/queries'
-import { COMPARE } from '../lib/types'
+import { COMPARE, sharesMachine } from '../lib/types'
 import type { DrillRow, SkillProgress, Thread } from '../lib/types'
 import { setApproval } from '../server/functions'
 import { SlashMenu, useSlash } from './SlashMenu'
@@ -18,6 +18,11 @@ import { Button, ErrorNote } from './ui'
 
 const connection = fetchServerSentEvents('/api/chat', { cancelUrl: '/api/chat/cancel' })
 
+/** 共用 ~ 的对话先看这几个：装一次，换机器、换对话都还在 */
+const HOME_EXAMPLES = [
+  '帮我装 Git、Java 和 Claude Code',
+  'git、java、claude 现在都能用吗？各是什么版本、装在哪',
+]
 const EXAMPLES = [
   '用一个脚本写 12 章的小故事，每 4 秒写一章存成一个文件，重跑时跳过写好的',
   '看看这台机器是什么系统，装了哪些语言',
@@ -106,9 +111,9 @@ export function Chat({ thread }: { thread: Thread }) {
           {isHydrating && <p className="text-muted">正在读取对话…</p>}
           {!isHydrating && messages.length === 0 && (
             <div className="space-y-4 pt-[12vh]">
-              <h1 className="text-xl font-semibold">让它在机器上做点什么</h1>
+              <h1 className="text-xl font-semibold">{sharesMachine(thread) ? '让它在你的 ~ 里做点什么' : '让它在机器上做点什么'}</h1>
               <div className="flex flex-col items-start gap-2">
-                {EXAMPLES.map((text) => (
+                {[...(sharesMachine(thread) ? HOME_EXAMPLES : []), ...EXAMPLES].map((text) => (
                   <button
                     key={text}
                     type="button"

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Bell, Check, Columns2, Monitor, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Bell, Box, Check, Columns2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { threadsQuery } from '../lib/queries'
 import { sharesMachine } from '../lib/types'
 import type { Thread } from '../lib/types'
@@ -9,6 +9,13 @@ import { SettingsButton } from './Settings'
 import { StoreCards } from './StoreCards'
 import { useUnseen } from './Watches'
 import { Button, ErrorNote, IconButton, ProviderDot } from './ui'
+
+/** 按文件在哪分：同一组的看到的是同一个 ~ */
+const GROUPS: Array<{ label: string; hint: string; has: (thread: Thread) => boolean }> = [
+  { label: '共用我的 ~', hint: '家目录在 R2，E2B 和 Sprites 都能挂', has: (thread) => sharesMachine(thread) && thread.provider !== 'archil' },
+  { label: '共用我的 ~（Archil）', hint: '家目录在 Archil 的盘上，和上面那个不通', has: (thread) => sharesMachine(thread) && thread.provider === 'archil' },
+  { label: '独立机器', hint: '每条对话自己一台机器、一个工作区', has: (thread) => !sharesMachine(thread) },
+]
 
 export function Rail({
   threads,
@@ -23,26 +30,26 @@ export function Rail({
   current: Array<string>
   creating: boolean
   onSelect: (id: string | undefined) => void
-  /** computer：用「我的电脑」，不单独配一台机器 */
-  onCreate: (computer?: boolean) => void
+  /** computer：用自己的家目录，几条对话共用一台机器；false 是单独配一台 */
+  onCreate: (computer: boolean) => void
   onCompare: (kind: 'providers' | 'mounts') => void
 }) {
   return (
     <>
       <div className="flex items-center justify-between py-3 pr-3 pl-4">
         <span className="font-semibold">沙箱工作台</span>
-        <Button onClick={() => onCreate()} disabled={creating}>
+        <Button onClick={() => onCreate(true)} disabled={creating} title="用你自己的 ~：装过的软件、登录过的账号、写过的代码都在，和别的对话共用">
           <Plus size={14} aria-hidden /> 新对话
         </Button>
       </div>
       <div className="space-y-2 px-3 pb-3">
         <Button
-          onClick={() => onCreate(true)}
+          onClick={() => onCreate(false)}
           disabled={creating}
           className="w-full justify-center"
-          title="建一条用「我的电脑」的对话：和别的这类对话共用一台机器和一个家目录，登录过的、装过的都在。默认用 Archil，建好后在右边可以换成 E2B 或 Sprites"
+          title="这条对话自己一台机器、一个工作区，看不到你的 ~，适合临时试东西"
         >
-          <Monitor size={14} aria-hidden /> 在我的电脑上开对话
+          <Box size={14} aria-hidden /> 开一台独立机器
         </Button>
         <div className="flex gap-2">
           <Button
@@ -63,16 +70,23 @@ export function Rail({
           </Button>
         </div>
       </div>
-      <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
-        {threads.map((thread) => (
-          <ThreadRow
-            key={thread.id}
-            thread={thread}
-            active={current.includes(thread.id)}
-            onSelect={onSelect}
-          />
-        ))}
-      </ul>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-2 pb-4">
+        {GROUPS.map(({ label, hint, has }) => {
+          const mine = threads.filter(has)
+          return (
+            mine.length > 0 && (
+              <section key={label}>
+                <h2 className="px-2 pb-1 text-xs text-muted" title={hint}>{label}</h2>
+                <ul className="space-y-0.5">
+                  {mine.map((thread) => (
+                    <ThreadRow key={thread.id} thread={thread} active={current.includes(thread.id)} onSelect={onSelect} />
+                  ))}
+                </ul>
+              </section>
+            )
+          )
+        })}
+      </div>
       <StoreCards />
       <SettingsButton current={current[0]} />
     </>
@@ -141,7 +155,7 @@ function ThreadRow({
       <li className="space-y-2 rounded-md bg-panel p-3">
         <p className="text-[13px]">
           {sharesMachine(thread)
-            ? `删掉「${thread.title}」？只删聊天记录，我的电脑和里面的文件都不动。`
+            ? `删掉「${thread.title}」？只删聊天记录，你的 ~ 和里面的文件都不动。`
             : `删掉「${thread.title}」，连同它的机器，还有 R2 里的工作文件？删了找不回来。`}
         </p>
         <ErrorNote error={remove.error} />
@@ -168,7 +182,6 @@ function ThreadRow({
       >
         <ProviderDot provider={thread.provider} />
         <span className={`truncate ${active ? 'font-medium' : ''}`}>{thread.title}</span>
-        {sharesMachine(thread) && <Monitor size={13} aria-label="用我的电脑" className="shrink-0 text-muted" />}
         {unseen > 0 && <Bell size={13} aria-label={`${unseen} 条定时检查的提醒`} className="shrink-0 text-warn" />}
       </button>
       <span

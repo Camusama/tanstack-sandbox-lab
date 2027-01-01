@@ -18,7 +18,7 @@ export interface Thread {
   approval: ApprovalMode
   /** 「两家对比」一起建的两条对话，这个值相同。平时是 null */
   pairId: string | null
-  /** 用「我的电脑」：和别的这类对话共用一台机器和一个家目录。平时是 false，每条对话一台。Archil 上的都是这种 */
+  /** 用「我的电脑」：和别的这类对话共用一台机器和一个家目录。新对话默认是它。false 是独立机器，一条对话一台。Archil 上的都是 true */
   computer: boolean
   /** 「前后对比」里这一边的文件怎么挂：s3fs 是之前，juicefs 是之后。平时是 null */
   mount: TrialMount | null
@@ -90,7 +90,7 @@ export const sharesMachine = ({ computer, mount }: Pick<Thread, 'computer' | 'mo
 
 /** 对比用的 skill 会把机器弄断、退回存档，只能在自己有一台机器的对话里跑 */
 export const ownMachineOnly = ({ scripts }: Pick<SkillInfo, 'scripts'>) => scripts.includes('scripts/drill.mjs')
-export const OWN_MACHINE = '它会把机器弄断，不能在共用的「我的电脑」上跑，换一条普通对话再用'
+export const OWN_MACHINE = '它会把机器弄断，不能在共用的「我的电脑」上跑，点「独立机器」开一条再用'
 
 /** 脚本跑着时报的进度：要么是几条并行的活，要么是一行字 */
 export interface SkillProgress {
@@ -187,11 +187,21 @@ export type WorkEvent = { at: number } & (
   | { kind: 'edited'; path: string; by?: 'page' | 'agent' }
 )
 
+/** 装在家目录里的一样软件 */
+export interface HomeTool {
+  name: string
+  version: string
+  /** 怎么装的 */
+  by: string
+}
+
 export interface WorkState {
   /** 「我的电脑」的是上次存进 R2 的家目录，不列文件名 */
   save: WorkSave | null
   /** 「我的电脑」那块盘的编号 */
   disk?: string
+  /** 「我的电脑」上次跑完命令时，家目录里装了什么。机器不在也看得到 */
+  tools?: Array<HomeTool>
   /** 新的在前 */
   events: Array<WorkEvent>
 }

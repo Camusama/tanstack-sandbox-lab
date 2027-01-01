@@ -91,7 +91,7 @@ function Workbench() {
             threads={threads.data ?? []}
             current={both ? pair.map(({ id }) => id) : thread ? [thread.id] : []}
             onSelect={(id) => select(id)}
-            onCreate={(computer = false) => create.mutate(computer)}
+            onCreate={(computer) => create.mutate(computer)}
             onCompare={(kind) => compare.mutate(kind)}
             creating={create.isPending || compare.isPending}
           />
@@ -125,9 +125,9 @@ function Workbench() {
                 <>
                   <h1 className="text-lg font-semibold">还没有对话</h1>
                   <p className="text-muted">
-                    每条对话配一台云端沙箱机器，第一次跑命令时才会开机。
+                    你有一个自己的家目录 ~，装过的软件、登录过的账号都在里面。对话共用它，机器随时可换。
                   </p>
-                  <Button look="primary" onClick={() => create.mutate(false)} disabled={create.isPending}>
+                  <Button look="primary" onClick={() => create.mutate(true)} disabled={create.isPending}>
                     新建对话
                   </Button>
                 </>

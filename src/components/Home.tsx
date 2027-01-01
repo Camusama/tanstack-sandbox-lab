@@ -42,6 +42,9 @@ mount --bind volume/home ${HOME_DIR}
 等快照用到的块都传到 R2          // 少了这一步，断机时文件会坏
 把快照传成 checkpoints/<世代>/<编号>.db.gz`
 
+/** 包名和大家叫的名字不一样的 */
+const TOOL_NAMES: Record<string, string> = { openjdk: 'Java', git: 'Git', claude: 'Claude Code', '@anthropic-ai/claude-code': 'Claude Code' }
+
 function HomeInfo({ disk, archil }: { disk: string | undefined; archil: boolean }) {
   const store = useQuery(storeQuery).data
   if (archil)
@@ -130,7 +133,7 @@ export function HomeSection({
           <HardDrive size={16} aria-hidden className="mt-0.5 shrink-0 text-muted" />
           <div className="min-w-0">
             <p>
-              <code className="font-mono">{HOME_DIR}</code>，这才是电脑本身
+              <code className="font-mono">{HOME_DIR}</code>，这是你的，不属于哪条对话或哪台机器
             </p>
             <p className="text-xs text-muted">
               {archil ? 'Archil 的盘' : 'JuiceFS 挂的 R2，盘'} {work?.disk}
@@ -153,6 +156,20 @@ export function HomeSection({
           </div>
         </div>
       </div>
+      <div className="text-[13px]">
+        <h3 className="text-xs text-muted">装在 ~ 里的软件，换机器、换对话都能直接用</h3>
+        {work?.tools?.length ? (
+          <ul className="mt-1 flex flex-wrap gap-1.5">
+            {work.tools.map(({ name, version, by }) => (
+              <li key={name} title={by} className="rounded-md border border-line px-2 py-0.5">
+                {TOOL_NAMES[name] ?? name} <span className="text-muted">{version}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1">还没有。跟它说「帮我装 Java」就行。</p>
+        )}
+      </div>
       <p className="text-xs text-muted">
         睡着 {COMPUTER_IDLE_HOURS} 小时没人用，就扔掉机器，家目录还在盘上。
       </p>
@@ -163,7 +180,7 @@ export function HomeSection({
           </Button>
         ) : asking ? (
           <div className="space-y-2 text-[13px]">
-            <p>立刻关掉这台机器，不存。最后几秒写的可能会没有。{!thread.mount && '共用这台电脑的对话都会断一下。'}</p>
+            <p>立刻关掉这台机器，不存。最后几秒写的可能会没有。{!thread.mount && '共用它的对话都会断一下。'}</p>
             <div className="flex gap-2">
               <Button look="danger" onClick={() => cut.mutate(sandboxId)} disabled={cut.isPending}>
                 {cut.isPending ? '正在断开…' : '断开'}

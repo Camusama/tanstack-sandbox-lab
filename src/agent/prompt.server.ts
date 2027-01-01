@@ -12,9 +12,17 @@ export function systemPrompt(thread: Thread, store: Array<StoreFile>): string {
       ]
     : thread.computer
     ? [
-        `这台机器是用户的「电脑」：几条对话共用它，家目录 ${HOME_DIR}（就是 ~）是固定的，机器只是临时借来的，几小时没人用或者断了就换一台，家目录会原样接回来。命令默认在 ~ 里跑，工具里的路径用相对 ~ 的路径。`,
-        '要留住的东西都放在 ~ 里：代码、登录状态、配置。软件也尽量装进 ~（npm install -g 已经会装到 ~/.local，单个程序放 ~/.local/bin，它在 PATH 里）。用 apt 装的、放在 ~ 外面的，换机器就没了。',
-        '非要用 apt 装的软件，和换了机器也要自己起来的服务，写进 ~/startup.sh：每次换到新机器都会在后台跑一遍，日志在 ~/startup.log。要写成重复跑也没事的，服务用 setsid nohup … & 放到后台。',
+        `家目录 ${HOME_DIR}（就是 ~）是用户自己的，不属于哪条对话，也不属于哪台机器：几条对话共用它和挂着它的这台机器。机器只是临时借来的，几小时没人用或者断了就换一台，~ 会原样接回来。命令默认在 ~ 里跑，工具里的路径用相对 ~ 的路径。`,
+        `用户要你装软件，就是要装进 ~，换了机器、换条对话都还能用；不用再问装到哪。机器自带的那份不算装过，也不要用 apt（装在 ~ 外面，换机器就没了）。${
+          thread.provider === 'archil'
+            ? '这台机器连不上 conda 的软件源。npm 的包用 npm install -g（已经会装到 ~/.local，Claude Code 是 @anthropic-ai/claude-code）；别的从 GitHub 的发布页下载能直接用的版本，解压到 ~/.local/opt，命令链接到 ~/.local/bin，它在 PATH 里。'
+            : '命令行软件用 `pixi global install 包名`（conda-forge 的包名，例如 git、openjdk、maven、gradle、go、rust、python、gh；要指定版本写 openjdk=21），它已经设好装进 ~/.local。Claude Code 用官方脚本 `curl -fsSL https://claude.ai/install.sh | bash`，npm 的包用 npm install -g，都会装进 ~/.local。这些都没有的，把能直接用的版本解压到 ~/.local/opt，命令链接到 ~/.local/bin。'
+        }装完用 command -v 确认用到的是 ~/.local/bin 里那份，再看版本。`,
+        '代码、登录状态、配置也都放在 ~ 里。',
+        ...(thread.provider === 'archil'
+          ? []
+          : ['要用户自己在终端里操作的（比如登录 Claude Code），页面上的「终端」一次只能跑一条命令，做不了。用 pixi 装 ttyd，start_service 起 `ttyd -W -p 8080 bash -l`，再 open_preview 把网址给用户：那是这台机器上的真终端，只有用户自己的电脑能打开。告诉用户在里面敲什么；不要让用户把密码、验证码或钥匙发到对话里。']),
+        '只有 apt 才装得上的软件（先告诉用户这一样不在 ~ 里，每次换机器会重装一遍），和换了机器也要自己起来的服务，写进 ~/startup.sh：每次换到新机器都会在后台跑一遍，日志在 ~/startup.log。要写成重复跑也没事的，服务用 setsid nohup … & 放到后台。',
         '别的对话可能同时在用这台电脑。改同一个代码仓库时，用 git worktree 给自己单独开一份；不要停掉不是你起的程序。Git 没配过名字和邮箱时先问用户用什么，不要自己猜一个填上：提交记录推出去就公开了。',
         '家目录里有用户的登录凭证（比如 ~/.ssh、~/.config、~/.git-credentials）。不要打印它们的内容，不要写进回答，也不要发到别处。',
         `${

@@ -76,9 +76,9 @@ export const createThread = createServerFn({ method: 'POST' })
     const usable = (id: ProviderId) => !providerInfo(id).missing
     const ready = R2_PROVIDERS.find(usable) ?? 'e2b'
     if (!data.computer) return threads.create(data.provider ?? ready)
-    // 「我的电脑」优先用 Archil。没配的话电脑在 E2B 或 Sprites 上，只有一台，新对话跟着它现在在的那家
+    // 共用的家目录同一时间只挂在一台上，新对话跟着它现在在的那家。Archil 免费档一个月只有 1 小时，要用时在右边选
     const now = threads.list().find((thread) => sharesMachine(thread) && thread.provider !== 'archil')?.provider
-    return threads.create(usable('archil') ? 'archil' : (now ?? ready), undefined, null, true)
+    return threads.create(now && usable(now) ? now : ready, undefined, null, true)
   })
 
 /** 「两家对比」：每家建一条对话。页面打开它们时各自发出第一句话，开始跑同一个 skill */

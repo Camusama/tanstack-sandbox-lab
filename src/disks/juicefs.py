@@ -226,6 +226,18 @@ def warm_up():
         subprocess.Popen([JUICEFS, 'warmup', '--threads', '100', HOME], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, cwd='/')
 
 
+def release(*command):
+    """刚停掉的程序要一会儿才松手，占着就再试"""
+    until = time.time() + 30
+    while True:
+        try:
+            return run(*command)
+        except RuntimeError:
+            if time.time() > until:
+                raise
+            time.sleep(0.5)
+
+
 def detach():
     """已经没人在用了：发布最后一版，卸下来，机器里不留东西"""
     config = load(CONFIG)
@@ -236,8 +248,10 @@ def detach():
                 os.kill(int(file.read()), 15)
     except OSError:
         pass
-    run('umount', config['mountpoint'])
-    run(JUICEFS, 'umount', VOLUME)
+    # 刚换上就又要换走时，后台还在预取，它占着盘
+    subprocess.run(['pkill', '-f', f'^{JUICEFS} warmup'])
+    release('umount', config['mountpoint'])
+    release(JUICEFS, 'umount', VOLUME)
     shutil.rmtree(ROOT)
 
 

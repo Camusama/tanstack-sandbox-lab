@@ -3,7 +3,7 @@
 > 任何人或 Agent 只读这一份就能接手。改了代码就更新这里，再 commit、push。
 > 仓库是公开的：密钥、账号信息不许写进来。
 
-最后更新：2026-12-31
+最后更新：2027-01-01
 
 ## 在做什么
 
@@ -42,6 +42,7 @@
 - **E2B 上用 JuiceFS 加 R2 复刻同一套**（2026-12-31），重点是家目录的挂载。要新注册、付费或开公网地址的办法先问主人。
 - **前后对比**（2026-12-31）：s3fs 当「之前」，JuiceFS 和 Archil 当「之后」，要能给别人当场演示。只演示真机上真的有差别的。
   主人原话是把以前的实现也换成 s3fs。普通对话**还没换**，因为会明显变差（见「前后对比」），在等主人定。
+- **`~` 是用户的，不是对话的**（2027-01-01）：装 Claude Code、Git、Java 这类工具就装进 `~`，换机器、换对话都能直接用。新对话默认用它，这个默认值是协调者替主人选的，主人可以改。
 - 跟主人用中文沟通。
 
 ## 现在到哪一步
@@ -71,6 +72,9 @@
 - Archil（2026-12-31）：`pnpm live-archil` 整套通过，页面上用真模型也走过一遍，细节见「Archil」。
 
 - 前后对比（2026-12-31）：命令行和页面真模型都跑完整场，删对话后机器、盘、R2 都清干净了。挂载拆出工具以后，`pnpm live e2b` 又全部通过，Sprites 这次没有重跑。
+
+- 工具跟着 `~` 走（2027-01-01）：页面上用真模型装了 Git、Java、Claude Code，断掉机器后在另一条对话里直接用，再换到 Sprites 上编译运行了 Java。
+  登录 Claude Code 只走到它的欢迎页，没有用真账号登录过。
 
 没验证的：
 
@@ -110,6 +114,7 @@ src/disks/disk.ts                 盘的接口，照 Archil
 src/disks/juicefs-disk.server.ts  盘的实现：JuiceFS 加 R2（E2B、Sprites）；机器里跑的是 juicefs.py
 src/disks/archil-disk.server.ts   盘的实现：Archil 的盘，开新机器前把家目录腾出来
 src/machines/archil.server.ts     Archil 的沙箱，接成 SandboxProvider；人设和记忆的副本
+src/machines/home-tools.server.ts 软件怎么装进家目录、数一遍装了什么
 src/machines/computer.server.ts   我的电脑：共用的机器，家目录挂盘，闲了收起来
 src/watches/                      定时检查：取网页、挑出要比的部分、比较、提醒
 src/server/functions.ts           页面能调的全部服务端动作
@@ -130,10 +135,18 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 
 ## 我的电脑
 
-左上角「在我的电脑上开对话」建的对话（`threads.computer`）共用一台机器和一个家目录 `/home/me`；普通对话还是每条一台，没有变。
+代码里叫「我的电脑」（`threads.computer`），页面上叫「我的 ~」。点「新对话」建的就是：几条对话共用一台机器和一个家目录 `/home/me`。
+点「开一台独立机器」才是每条对话一台，工作区挂 R2。侧栏按看到的是哪个 `~` 分组。
 
-- 有两个「我的电脑」，家目录互不相通：Archil 上的（配好了就优先用），和 E2B、Sprites 共用的。下面说的存取是后一个，前一个见「Archil」。
-- 怎么开：点「在我的电脑上开对话」默认是 Archil，发第一句话之前在右边换成 E2B 或 Sprites，就是 JuiceFS 这个家目录。
+- **软件装进 `~`**（`home-tools.server.ts`）：命令行软件用 pixi 装（conda-forge 的包，不要 root，连系统库一起放进 `~/.local/envs`，命令在 `~/.local/bin`）。
+  第一次用时把 pixi 放进 `~/.local/bin`，每台新机器写一份 `/etc/profile.d/lab-home.sh`（`PIXI_HOME`、`JAVA_HOME`）。npm 全局包和 Claude Code 官方脚本本来就装在 `~/.local`。
+  这些规矩写在系统提示词里，用户只说「帮我装 Java」就行；机器自带的那份不算装过，不许用 apt。
+- 装了什么：每次命令跑完在后台数一遍，记在 `metadata` 表，机器不在时页面也看得到。
+- 刚换机器时第一次跑要从 R2 取：`~` 里 1.4 GB 时 `java -version` 约 10 秒、`claude --version` 约 5 秒；约 2 GB 又带着 code-server 自己起来时，编译运行 Java 加看三个版本一共约 50 秒。之后就正常。
+- 换机器后后台会预取整个 `~`，它占着盘；马上又换走时 `detach()` 先停掉它，卸载占着就重试 30 秒。
+- 页面的「终端」一次只跑一条命令。要交互的（登录 Claude Code）让 agent 装 `ttyd` 起在 8080，预览网址只有本机能打开。
+- 有两个「我的电脑」，家目录互不相通：Archil 上的（要在右边选），和 E2B、Sprites 共用的。下面说的存取是后一个，前一个见「Archil」。
+- 新对话默认在 E2B，已经有共用的对话就跟着它在的那家。Archil 要在发第一句话之前在右边选：免费档每月只有 1 小时，也连不上 conda 的软件源。
 - **接口**在 `disk.ts`，和 Archil 的对应关系：
 
   | 我们的 | Archil |
@@ -193,6 +206,7 @@ src/components/                   页面；StoreCards 是人设和记忆，Work 
 - 实测：开机约 3 秒，机器删掉到换一台能用约 3 到 4 秒；登录文件和权限、Git worktree、写到一半的 SQLite、npm 全局包、code-server 都在。
 - **免费档**：每月 1 小时机器（1 核 2 GB）、一次最多连开 30 分钟、盘最多 10 GiB，用完停用不扣费。闲 2 分钟就暂停省时间。
   盘只能在它自己的机器里挂，不能挂到 E2B 或 Sprites 上（要付费版）。
+- 装软件进 `~`：npm 的包可以（Claude Code 实测装得上）；conda 的源连不上，别的要从 GitHub 发布页下能直接用的版本。
 - **免费档的机器只连得上名单里的网站**：软件源、GitHub 这类、大模型接口。实测 claude.ai、platform.claude.com、x.com 都连不上，
   所以 Claude Code 只能用 API 钥匙，网页账号登录不了；R2 也连不上。
 - 所以人设和记忆不是挂 R2，而是把原件抄进机器，再只读地绑到 `/store`，每次用机器前按 sha256 核对。同一块盘一台机器里只能挂一次，没法再挂个只读文件夹。

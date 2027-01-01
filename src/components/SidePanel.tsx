@@ -67,9 +67,9 @@ export function SidePanel({
             ? '正在存好家目录，再换过去…'
             : provider.missing ||
               (thread.provider === 'archil'
-                ? '我的电脑：家目录就是 Archil 的盘，机器随时可换，几条对话共用。'
+                ? '你的 ~ 在 Archil 的盘上，机器随时可换，几条对话共用。和 E2B、Sprites 那个 ~ 不通。'
                 : thread.computer
-                ? '我的电脑：几条对话共用。换一家会先存好家目录，共用它的对话一起换过去。'
+                ? '你的 ~ 在 R2 上，几条对话共用。E2B 和 Sprites 之间可以换，共用它的对话一起换过去。'
                 : `${provider.hint}。`)}
         </p>
         <ErrorNote error={change.error} />
