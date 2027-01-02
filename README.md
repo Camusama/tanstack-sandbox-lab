@@ -152,6 +152,18 @@ E2B 接上 JuiceFS 以后，「换机器会丢数据」这个差别就没有了�
 
 代码在 `cloudflare/`，先看 `cloudflare/src/computer.ts`。真机检查：`pnpm live-cloudflare`。
 
+### 参考：这种架构适合谁
+
+来自 [TennyZhuang 的 X 帖子](https://x.com/zty0826/status/2139211835094270433)（2027-01-01）。下面是他的看法，我们没有验证：
+
+- agent 不住在机器里，这种架构本身很好，但他试过以后认为只有 Cloudflare 这样的厂商适合做，小厂做不了。
+- 主要的问题是模型费用：agent 由平台来跑，就只能用正价 API，用不了用户的模型订阅。卖沙箱的可以让用户在机器里登录自己的订阅，他说这是打擦边球。
+- 所以他认为适合两头：没有 AI 订阅的普通用户，和本来就用正价 API、要求数据不留存的企业。
+
+对应到这个项目：Cloudflare 选项用的是 `.env` 里的 API 钥匙；在 E2B 的 `~` 里装 Claude Code，就是让用户登录自己订阅的那种，但没有用真账号登录过，能不能这样用要看模型厂商的条款。
+
+他的实验代码是 [antiproton](https://github.com/botiverse/antiproton)（Apache-2.0，同样跑在 Cloudflare Durable Objects 上）。值得看的是：等模型回答时让 Durable Object 先休眠，真要编译、开浏览器时才临时挂一台沙箱。
+
 ## Skill
 
 `skills/` 下每个文件夹一个，格式是通用的 [Agent Skills](https://agentskills.io/specification)。点左下角「设置」能看每个文件的原文。

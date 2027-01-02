@@ -290,6 +290,7 @@ src/components/                   页面；Start 是新对话的选择页，Dril
 - 这台 Mac 没装 buildx，wrangler 打镜像会报 `unknown flag: --load`，`docker.sh` 把那两个参数去掉了；装了 buildx 就原样走。
 - 官方标着「实验」的是 `worker-shell` 和 `container-shell`，升级时可能要跟着改。
 - 没接的：网页预览、skill、定时检查、对比、人设和记忆挂进机器（它们只写在系统提示里）。
+- 参考资料（主人要求记下的）：[TennyZhuang 谈这种架构适合谁](https://x.com/zty0826/status/2139211835094270433)，要点和他的实验代码 antiproton 记在 README「参考：这种架构适合谁」。只是记录，没有因此改代码。
 
 ## Skill
 
