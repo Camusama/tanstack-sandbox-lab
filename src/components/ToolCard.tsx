@@ -23,6 +23,15 @@ const NAMES: Record<string, string> = {
   create_watch: '加定时检查',
   list_watches: '看定时检查',
   delete_watch: '删定时检查',
+  // Cloudflare Computer 自带的
+  ls: '看目录',
+  find: '找文件',
+  grep: '搜内容',
+  read: '读文件',
+  write: '写文件',
+  edit: '改文件',
+  delete: '删除',
+  exec: '执行',
 }
 
 /** 参数可能还在流式传，也可能是断在半截的 JSON */
@@ -46,6 +55,20 @@ const list = (value: unknown, key: string): string => {
   return Array.isArray(found) ? found.join('\n') : ''
 }
 
+/** 一次改几处的，每处写出原文和换成什么 */
+const edits = (value: unknown): string => {
+  const found = (value as { edits?: unknown } | null)?.edits
+  return Array.isArray(found) ? found.map((edit) => `- ${field(edit, 'oldText')}\n+ ${field(edit, 'newText')}`).join('\n\n') : ''
+}
+
+/** 环境变量这种一组名字和值的，一行一个 */
+const pairs = (value: unknown, key: string): string => {
+  const found = (value as Record<string, unknown> | null)?.[key]
+  return found && typeof found === 'object' && !Array.isArray(found)
+    ? Object.entries(found).map(([name, item]) => `${name}=${typeof item === 'string' ? item : JSON.stringify(item)}`).join('\n')
+    : ''
+}
+
 /** 收起来时那一行显示什么 */
 const headline = (input: unknown) =>
   (field(input, 'skill') && `${field(input, 'skill')} ${field(input, 'script') || field(input, 'path')}`) ||
@@ -64,7 +87,12 @@ function Detail({ input }: { input: unknown }) {
     ['只比这一项', field(input, 'jsonPath')],
     ['只比带这几个字的行', field(input, 'keyword')],
     ['编号', field(input, 'id')],
+    ['用哪种方式', field(input, 'backend')],
     ['命令', field(input, 'command')],
+    ['在哪个目录', field(input, 'cwd')],
+    ['环境变量', pairs(input, 'env')],
+    ['交给它的参数', pairs(input, 'input')],
+    ['连里面的一起', field(input, 'recursive')],
     ['端口', field(input, 'port')],
     ['Skill', field(input, 'skill')],
     ['脚本', field(input, 'script')],
@@ -72,6 +100,7 @@ function Detail({ input }: { input: unknown }) {
     ['文件', field(input, 'path')],
     ['原文', field(input, 'oldText')],
     ['换成', field(input, 'newText')],
+    ['改哪几处', edits(input)],
     ['内容', field(input, 'content')],
   ].filter(([, text]) => text)
   return blocks.map(([label, text]) => (

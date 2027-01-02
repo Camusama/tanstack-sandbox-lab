@@ -4,12 +4,14 @@ import type { SandboxHandle } from '@tanstack/ai-sandbox'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { listSkills, readSkillFile, SKILLS_FOLDER } from '../agent/skills.server'
-import { APPROVAL_MODES, HOMES, MOUNT_LABELS, PROVIDER_IDS, sharesMachine, STORE_FILES, TRIAL_MOUNTS, WATCH_MINUTES, WORKSPACE } from '../lib/types'
+import { BACKENDS } from '../lib/computer-types'
+import { APPROVAL_MODES, HOMES, inR2, MOUNT_LABELS, PROVIDER_IDS, sharesMachine, STORE_FILES, TRIAL_MOUNTS, WATCH_MINUTES, WORKSPACE } from '../lib/types'
 import type { ProviderId, Side, StoreState, Thread, WorkState } from '../lib/types'
 import { runCommand } from '../machines/commands.server'
 import { describeRecovery, MachineLost, workspaceFiles } from '../machines/machines.server'
+import { cloudflare } from '../providers/cloudflare.server'
 import { providerInfo } from '../providers/providers.server'
-import { computerOf, lab, machineOf, requireIdle, requireMachineIdle, requireThread, sharing } from './lab.server'
+import { activity, computerOf, lab, machineOf, requireIdle, requireMachineIdle, requireThread, sharing } from './lab.server'
 
 const threadId = z.object({ threadId: z.string() })
 const filePath = threadId.extend({ path: z.string().max(1000) })
@@ -42,12 +44,17 @@ async function change<T>(id: string, task: (handle: SandboxHandle) => Promise<T>
 /** 存档是给单独一台机器用的 */
 function requireOwnMachine(id: string) {
   const thread = requireThread(id)
+  if (thread.provider === 'cloudflare') throw new Error('Cloudflare Computer 没有存档')
   if (thread.computer) throw new Error('「我的电脑」没有存档：换机器时家目录会原样接回来')
   return thread
 }
 
 /** 页面上看文件、改文件直接对 R2，不用开机器。「我的电脑」的家目录不能这样读，要经过机器 */
-const filesOf = (id: string) => (requireThread(id).computer ? computerFiles(id) : lab().work.files(id))
+function filesOf(id: string) {
+  const { provider, computer } = requireThread(id)
+  if (provider === 'cloudflare') return cloudflare.files(id)
+  return computer ? computerFiles(id) : lab().work.files(id)
+}
 
 const computerFiles = (id: string) => {
   const on = <T>(task: (files: ReturnType<typeof workspaceFiles>) => Promise<T>) =>
@@ -80,7 +87,7 @@ export const getSkillFile = createServerFn()
 
 const side = z
   .object({ provider: z.enum(PROVIDER_IDS), mount: z.enum(TRIAL_MOUNTS).nullable() })
-  .refine(({ provider, mount }) => (mount ? HOMES[provider].includes(mount) : provider === 'archil'), '这家没有这种 ~')
+  .refine(({ provider, mount }) => (mount ? HOMES[provider].includes(mount) : HOMES[provider].length === 0), '这家没有这种 ~')
 const sideTitle = ({ provider, mount }: Side) => `${providerInfo(provider).label} · ${mount ? MOUNT_LABELS[mount] : '~'}`
 
 /** 共用的 ~ 同一时间只能挂在一台上：先从现在这家存好、卸下来，共用它的对话一起换过去 */
@@ -102,7 +109,7 @@ export const startThreads = createServerFn({ method: 'POST' })
     const [one, two] = sides as [Side, Side?]
     if (two) {
       if (one.provider === two.provider && one.mount === two.mount) throw new Error('两边选的一样，没什么可比')
-      if (!one.mount || !two.mount) throw new Error('Archil 不能拿来对比')
+      if (!one.mount || !two.mount) throw new Error(`${providerInfo(one.mount ? two.provider : one.provider).label} 不能拿来对比`)
       const pairId = randomUUID()
       // 差 1 毫秒，并排时就照选的先后放左右
       const now = Date.now()
@@ -110,10 +117,11 @@ export const startThreads = createServerFn({ method: 'POST' })
         threads.create(each.provider, { title: sideTitle(each), pairId, computer: true, mount: each.mount, now: now + index }),
       )
     }
+    if (one.provider === 'cloudflare') return [threads.create(one.provider)]
     if (one.mount && one.mount !== 'juicefs') return [threads.create(one.provider, { computer: true, mount: one.mount })]
     // 平时的 ~：几条对话共用，现在在另一家的话先搬过来
-    const now = threads.list().find((thread) => sharesMachine(thread) && thread.provider !== 'archil')
-    if (now && one.provider !== 'archil') await moveHome(now, one.provider)
+    const now = threads.list().find((thread) => sharesMachine(thread) && inR2(thread.provider))
+    if (now && inR2(one.provider)) await moveHome(now, one.provider)
     return [threads.create(one.provider, { computer: true })]
   })
 
@@ -132,9 +140,10 @@ export const setApproval = createServerFn({ method: 'POST' })
 export const deleteThread = createServerFn({ method: 'POST' })
   .validator(threadId)
   .handler(async ({ data }) => {
-    const { mount } = requireThread(data.threadId)
-    if (await lab().persistence.stores.runs.findActiveRun!(data.threadId))
+    const { mount, provider } = requireThread(data.threadId)
+    if ((await activity(data.threadId)).busy)
       throw new Error('这条对话正在回复，先停下再删')
+    if (provider === 'cloudflare') await cloudflare.erase(data.threadId)
     if (mount) await lab().trial(data.threadId, mount).discard()
     await lab().machines.destroyAll(data.threadId)
     await lab().work.remove(data.threadId)
@@ -219,6 +228,9 @@ export const switchProvider = createServerFn({ method: 'POST' })
     requireReady(data.provider)
     const thread = requireThread(data.threadId)
     if (thread.mount) throw new Error('这条对话的 ~ 是它自己的，不能换机器。新建一条再选')
+    if (thread.provider === data.provider) return thread
+    if (thread.provider === 'cloudflare' || data.provider === 'cloudflare')
+      throw new Error('Cloudflare 的文件和对话都在它自己那里，不能换过来换过去。新建一条再选')
     if ((thread.provider === 'archil') !== (data.provider === 'archil')) {
       // Archil 的文件在它自己的盘上，另外两家的在 R2。聊到一半换过去，前面说的文件就都不见了
       if ((await lab().persistence.stores.messages!.loadThread(thread.id)).length)
@@ -280,6 +292,33 @@ export const execCommand = createServerFn({ method: 'POST' })
     change(data.threadId, (handle) => runCommand(handle, data.command)),
   )
 
+// ---- Cloudflare Computer ----
+
+function requireCloudflare(id: string) {
+  if (requireThread(id).provider !== 'cloudflare') throw new Error('这条对话不在 Cloudflare 上')
+}
+
+export const getComputer = createServerFn()
+  .validator(threadId)
+  .handler(({ data }) => {
+    requireCloudflare(data.threadId)
+    return cloudflare.state(data.threadId)
+  })
+
+export const execOnComputer = createServerFn({ method: 'POST' })
+  .validator(threadId.extend({ source: z.string().trim().min(1).max(20_000), backend: z.enum(BACKENDS) }))
+  .handler(({ data }) => {
+    requireCloudflare(data.threadId)
+    return cloudflare.exec(data.threadId, data.backend, data.source)
+  })
+
+export const stopContainer = createServerFn({ method: 'POST' })
+  .validator(threadId)
+  .handler(({ data }) => {
+    requireCloudflare(data.threadId)
+    return cloudflare.stopContainer(data.threadId)
+  })
+
 export const openPreview = createServerFn({ method: 'POST' })
   .validator(threadId.extend({ port: z.number().int().min(1024).max(65535) }))
   .handler(async ({ data }) => {
@@ -317,6 +356,7 @@ export const writeFile = createServerFn({ method: 'POST' })
   .validator(filePath.extend({ content: z.string().max(512 * 1024), base: z.string().optional() }))
   .handler(({ data: { threadId: id, path, content, base } }) => {
     const files = filesOf(id)
+    if (!('edit' in files)) return files.write(path, content, base)
     if (base === undefined) return files.write(path, content)
     // base 是打开编辑时的内容。变过就不能拿旧稿盖掉它
     return files.edit(path, (now) => {

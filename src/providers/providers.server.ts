@@ -3,7 +3,7 @@ import type { SandboxHandle, SandboxProvider } from '@tanstack/ai-sandbox'
 import { e2bSandbox } from '@tanstack/ai-sandbox-e2b'
 import { Sandbox as E2B, SandboxNotFoundError } from 'e2b'
 import type { ArchilConfig } from '../disks/archil-disk.server'
-import { HOME_DIR } from '../lib/types'
+import { HOME_DIR, WORKSPACE } from '../lib/types'
 import type { ProviderId, ProviderInfo } from '../lib/types'
 import { R2_ENV } from '../store/r2.server'
 import { archil, archilAwake, archilKeep } from './archil.server'
@@ -60,6 +60,18 @@ const PROVIDERS: Record<ProviderId, ProviderEntry> = {
       await restoreSprite(env('SPRITES_API_KEY'), snapshotId)
       return handle
     },
+  },
+  // 它有自己的一整套，不借机器，见 cloudflare.server.ts。这里只有页面要的名字
+  cloudflare: {
+    label: 'Cloudflare',
+    hint: '每条对话一个 Durable Object，文件和 agent 都在里面，要跑 Linux 时才开容器',
+    needs: ['LLM_BASE_URL', 'LLM_API_KEY', 'LLM_MODEL'],
+    previewPort: null,
+    root: WORKSPACE,
+    open: () => {
+      throw new Error('Cloudflare Computer 没有单独的机器')
+    },
+    awake: async () => false,
   },
   e2b: {
     label: 'E2B',

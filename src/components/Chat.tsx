@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchServerSentEvents, useChat } from '@tanstack/ai-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, Square } from 'lucide-react'
@@ -16,7 +16,9 @@ import { WorkStatus } from './Work'
 import { WatchAlerts } from './Watches'
 import { Button, ErrorNote } from './ui'
 
-const connection = fetchServerSentEvents('/api/chat', { cancelUrl: '/api/chat/cancel' })
+/** 刷新后接着看回答的请求里只有这次回复的编号，后端靠 x-thread 知道是哪条对话、该去哪一家取 */
+const connect = (threadId: string) =>
+  fetchServerSentEvents('/api/chat', { cancelUrl: '/api/chat/cancel', headers: { 'x-thread': threadId } })
 
 /** 共用 ~ 的对话先看这几个：装一次，换机器、换对话都还在 */
 const HOME_EXAMPLES = [
@@ -47,12 +49,20 @@ const Prose = memo(({ text }: { text: string }) => (
   </div>
 ))
 
+/** 三种执行方式各走一遍，再停掉容器看文件还在不在 */
+const COMPUTER_EXAMPLES = [
+  '用 worker-shell 写一个 notes.txt，再到 container-shell 里用 python 数它有几个字',
+  '在容器里用 npm 装 ms，用它算 2 天是多少毫秒',
+  '用 codemode 列出工作区里的文件，按大小排',
+]
+
 /** opening：对比的对话打开就自己发这句，不用人再输入 */
 export function Chat({ thread, opening }: { thread: Thread; opening?: string | undefined }) {
   const client = useQueryClient()
   /** 正在跑的脚本报的进度，按工具调用分开记。只在跑着时有用，不保存 */
   const [progress, setProgress] = useState<Record<string, SkillProgress>>({})
   const [drills, setDrills] = useState<Record<string, Array<DrillRow>>>({})
+  const connection = useMemo(() => connect(thread.id), [thread.id])
   const chat = useChat({
     threadId: thread.id,
     connection,
@@ -115,7 +125,7 @@ export function Chat({ thread, opening }: { thread: Thread; opening?: string | u
             <div className="space-y-4 pt-[12vh]">
               <h1 className="text-xl font-semibold">{sharesMachine(thread) ? '让它在你的 ~ 里做点什么' : '让它在机器上做点什么'}</h1>
               <div className="flex flex-col items-start gap-2">
-                {[...(sharesMachine(thread) ? HOME_EXAMPLES : []), ...(thread.computer ? DEMO_EXAMPLES : []), ...EXAMPLES.slice(0, thread.computer ? 3 : undefined)].map((text) => (
+                {(thread.provider === 'cloudflare' ? COMPUTER_EXAMPLES : [...(sharesMachine(thread) ? HOME_EXAMPLES : []), ...(thread.computer ? DEMO_EXAMPLES : []), ...EXAMPLES.slice(0, thread.computer ? 3 : undefined)]).map((text) => (
                   <button
                     key={text}
                     type="button"
@@ -235,7 +245,7 @@ function Composer({
   return (
     <div className="mx-auto w-full max-w-3xl space-y-2 px-4 pt-2 pb-4 sm:px-6">
       <WatchAlerts threadId={thread.id} disabled={blocked} onAsk={onSend} />
-      <WorkStatus thread={thread} />
+      {thread.provider !== 'cloudflare' && <WorkStatus thread={thread} />}
       <ErrorNote error={approval.error} />
       <form
         className="relative rounded-lg border border-line bg-panel p-2 focus-within:border-accent"
@@ -261,7 +271,7 @@ function Composer({
               submit()
             }
           }}
-          placeholder={waiting ? '先处理上面等你批准的操作' : '说要做什么，回车发送；输入 / 选 skill'}
+          placeholder={waiting ? '先处理上面等你批准的操作' : thread.provider === 'cloudflare' ? '说要做什么，回车发送' : '说要做什么，回车发送；输入 / 选 skill'}
           className="field-sizing-content max-h-48 w-full resize-none bg-transparent px-2 py-1 outline-none"
         />
         <div className="flex items-center justify-between gap-2">

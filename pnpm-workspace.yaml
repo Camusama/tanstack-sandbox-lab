@@ -1,3 +1,7 @@
 packages: ['.']
 allowBuilds:
   esbuild: true
+  workerd: true
+  # just-bash 里解压 xz、zstd 用的，这里用不到
+  '@mongodb-js/zstd': false
+  node-liblzma: false

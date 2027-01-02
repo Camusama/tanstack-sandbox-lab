@@ -34,6 +34,7 @@ export async function listSkills(source: SkillSource = skills): Promise<Array<Sk
       .map(async ({ name, description, metadata }) => {
         const scripts = (await source.listScripts!(name)).map(({ path }) => path)
         const reason = (provider: ProviderId) => {
+          if (provider === 'cloudflare') return '这一家还没接 skill'
           // 只有说明的不用机器，换哪家都能用
           if (!scripts.length) return ''
           const { label, missing } = providerInfo(provider)

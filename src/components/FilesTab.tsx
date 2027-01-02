@@ -146,7 +146,9 @@ function Browser({
         <p className="px-2 pb-1 text-xs text-muted">
           {computer
             ? '电脑的家目录。开着机才能看；最外层的隐藏文件多半是登录凭证，不列出来。'
-            : '直接读写 R2，没有机器也能看、能改。'}
+            : thread.provider === 'cloudflare'
+              ? '在 Durable Object 自带的数据库里，容器没开也能看、能改。'
+              : '直接读写 R2，没有机器也能看、能改。'}
         </p>
         {asleep && (
           <div className="space-y-2 p-2">

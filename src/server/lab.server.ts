@@ -9,6 +9,7 @@ import { ARCHIL_COMPUTER, COMPUTER, computerService, trialDisk } from '../machin
 import { machineService } from '../machines/machines.server'
 import { machineMounts } from '../mounts/machine-mounts.server'
 import { archilStore } from '../providers/archil.server'
+import { cloudflare } from '../providers/cloudflare.server'
 import { archilConfig, providerInfo } from '../providers/providers.server'
 import { sqlitePersistence } from '../store/chat-persistence.server'
 import { database } from '../store/db.server'
@@ -87,6 +88,7 @@ export function computerOf({ id, provider, mount }: Pick<Thread, 'id' | 'provide
 /** 这条对话用哪台机器。key 是机器登记里的编号 */
 export function machineOf(thread: Pick<Thread, 'id' | 'computer' | 'provider' | 'mount'>) {
   const { id, computer, provider, mount } = thread
+  if (provider === 'cloudflare') throw new Error('Cloudflare Computer 没有单独的机器')
   if (!computer) return { machines: lab().machines, key: id, home: undefined }
   const home = computerOf(thread)
   return { machines: home.machines, home, key: mount ? id : provider === 'archil' ? ARCHIL_COMPUTER : COMPUTER }
@@ -96,11 +98,18 @@ export function machineOf(thread: Pick<Thread, 'id' | 'computer' | 'provider' | 
 export const sharing = (thread: Thread) =>
   lab().threads.list().filter((other) => sharesMachine(other) && (other.provider === 'archil') === (thread.provider === 'archil'))
 
+/** 在不在回复、有没有等批准的。Cloudflare 的对话记录在它自己的 Durable Object 里 */
+export async function activity(threadId: string): Promise<{ busy: boolean; waiting: boolean }> {
+  if (requireThread(threadId).provider === 'cloudflare') return cloudflare.state(threadId)
+  const { runs, interrupts } = lab().persistence.stores
+  return { busy: Boolean(await runs.findActiveRun!(threadId)), waiting: (await interrupts.listPending(threadId)).length > 0 }
+}
+
 /** 换机器、删机器、恢复存档之前：正在回复或等批准时不许动 */
 export async function requireIdle(threadId: string) {
-  const { runs, interrupts } = lab().persistence.stores
-  if (await runs.findActiveRun!(threadId)) throw new Error('这条对话正在回复，等它结束再操作')
-  if ((await interrupts.listPending(threadId)).length)
+  const { busy, waiting } = await activity(threadId)
+  if (busy) throw new Error('这条对话正在回复，等它结束再操作')
+  if (waiting)
     throw new Error('这条对话停着等你批准，先处理那一条再操作')
 }
 

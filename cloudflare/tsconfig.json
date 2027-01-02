@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["src/**/*.ts"],
+  "compilerOptions": { "lib": ["ES2023"], "types": ["@cloudflare/workers-types/experimental", "node"] }
+}

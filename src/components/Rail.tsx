@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bell, Check, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { threadsQuery } from '../lib/queries'
-import { sharesMachine } from '../lib/types'
+import { inR2, sharesMachine } from '../lib/types'
 import type { Thread } from '../lib/types'
 import { deleteThread, renameThread } from '../server/functions'
 import { SettingsButton } from './Settings'
@@ -12,10 +12,11 @@ import { Button, ErrorNote, IconButton, ProviderDot } from './ui'
 
 /** 按文件在哪分：同一组的看到的是同一个 ~ */
 const GROUPS: Array<{ label: string; hint: string; has: (thread: Thread) => boolean }> = [
-  { label: '共用我的 ~', hint: '家目录在 R2，E2B 和 Sprites 都能挂', has: (thread) => sharesMachine(thread) && thread.provider !== 'archil' },
+  { label: '共用我的 ~', hint: '家目录在 R2，E2B 和 Sprites 都能挂', has: (thread) => sharesMachine(thread) && inR2(thread.provider) },
   { label: '共用我的 ~（Archil）', hint: '家目录在 Archil 的盘上，和上面那个不通', has: (thread) => sharesMachine(thread) && thread.provider === 'archil' },
   { label: '对比', hint: '成对建的，各用自己的机器，不碰你的 ~', has: (thread) => thread.pairId !== null },
-  { label: '自己一台机器', hint: '每条对话自己一台机器，不碰你的 ~', has: (thread) => !sharesMachine(thread) && thread.pairId === null },
+  { label: '自己一台机器', hint: '每条对话自己一台机器，不碰你的 ~', has: (thread) => !sharesMachine(thread) && thread.pairId === null && thread.provider !== 'cloudflare' },
+  { label: 'Cloudflare Computer', hint: '每条对话一个 Durable Object，文件在它里面，不碰你的 ~', has: (thread) => thread.provider === 'cloudflare' },
 ]
 
 export function Rail({

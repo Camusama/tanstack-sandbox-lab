@@ -3,6 +3,7 @@
 一个网页，左边是对话，右边是一台真的 Linux 机器。你有一个自己的家目录 `~`，机器随时可换，`~` 一直在。你说要做什么，agent 在机器上写文件、跑命令、
 起网页服务。机器可以在 **E2B 和 Sprites** 之间随时切换，新对话默认用 E2B。
 还可以选 **Archil**：`~` 在它自己的盘上，和另外两家的 `~` 不通，所以要在对话开始前选。
+第四个是 **Cloudflare**：不是借一台机器，而是完全用 [Cloudflare Computer](https://github.com/cloudflare/computer) 自己那一套，见[下面](#cloudflare-computer)。
 
 全站用 TanStack：Start、Router、Query，agent 和沙箱都走
 [TanStack AI](https://tanstack.com/ai/latest/docs/sandbox/providers)。
@@ -66,7 +67,7 @@ agent 跑在机器外面，机器只是它跑命令的工具，睡着就不收�
 
 点「新对话」，直接在页面上选：
 
-1. **机器**：E2B、Sprites 或 Archil。
+1. **机器**：E2B、Sprites、Archil 或 Cloudflare。
 2. **`~` 放在哪**：E2B 可以选 JuiceFS（默认，就是你平时的 `~`）或 s3fs；Sprites 可以选自带的盘或 JuiceFS。
    每个选项后面的图标讲它怎么挂、一次读写怎么走。选 s3fs 或自带的盘时，这条对话自己一台机器、一个新的 `~`。
 3. 打开**「对比」**就多出一边，两边各选各的，左右并排跑同一套步骤。用的都是临时的 `~`，不碰你平时那个。
@@ -124,6 +125,33 @@ E2B 用 JuiceFS 的 `~`，Sprites 用自带的盘，各装同一个 7×24 小时
 
 E2B 接上 JuiceFS 以后，「换机器会丢数据」这个差别就没有了，反过来是 Sprites 自带的盘会丢。所以剩下的真差别是三件：到点自己醒、一直开着、原地退回。
 
+## Cloudflare Computer
+
+另外三家是「对话在这边，借一台机器跑命令」。它反过来：一条对话就是一个 Durable Object，文件、聊天记录和 agent 都在里面，要执行时才临时找地方跑，用的是同一批文件。
+
+| 执行方式 | 是什么 | 本机实测 |
+| --- | --- | --- |
+| `worker-shell` | JavaScript 写的 bash，没有 npm、python、git | 几十毫秒 |
+| `codemode` | 直接跑一段 JavaScript | 几十毫秒 |
+| `container-shell` | 真的 Linux 容器 | 第一次开机 3 到 5 秒 |
+
+```
+浏览器 ─▶ 本机服务 ─▶ Durable Object：chat() + 官方工具 + 文件（SQLite）
+                          ├─ worker-shell
+                          ├─ codemode
+                          └─ container-shell：执行前把文件送进去，执行完把改动收回来
+```
+
+想亲眼看：新对话选 Cloudflare，点第一个例子，再点右边的「停掉容器」，「文件」里都还在。右边「刚才发生的」是它自己报的每一步。
+
+- **只在本机跑，没有部署**，用的是官方的 `wrangler dev`。选它时自动起来，要开着 Docker；第一次要下载镜像，要几分钟。容器的快慢和线上不一样。
+- 大模型用的还是 `.env` 里那个，不是 Cloudflare 的。
+- 文件在这条对话自己那里，不和你的 `~` 通，也不和别的对话通，所以不能中途换别家。
+- 容器能上 HTTPS 网站和 Debian 软件源，连不到这台电脑和局域网。
+- 还没接：网页预览、skill、定时检查、对比。
+
+代码在 `cloudflare/`，先看 `cloudflare/src/computer.ts`。真机检查：`pnpm live-cloudflare`。
+
 ## Skill
 
 `skills/` 下每个文件夹一个，格式是通用的 [Agent Skills](https://agentskills.io/specification)。点左下角「设置」能看每个文件的原文。
@@ -168,6 +196,7 @@ E2B 接上 JuiceFS 以后，「换机器会丢数据」这个差别就没有了�
 | 只给一个目录、会过期的 R2 钥匙 | `src/store/r2.server.ts` 的 `shortKey` | 不用 |
 | Sprites 接 TanStack AI，补上官方包的坑 | `src/providers/sprites.server.ts` | `src/lib/shell`、`pause` |
 | Archil 接 TanStack AI（官方没有） | `src/providers/archil.server.ts` | `src/disks/archil-disk`，`src/lib/shell`、`pause` |
+| Cloudflare Computer 接 TanStack AI，本机就能跑 | `cloudflare/` | `src/store/chat-persistence`、`chat-schema`，`src/agent/runs`，`src/lib/` 里它引用的几个 |
 | 沙箱里的脚本调大模型，钥匙不进沙箱 | `src/providers/model-access.server.ts` | 不用 |
 | 机器断了自动换一台接着做 | `src/machines/machines.server.ts` | 和这个应用连得紧，适合照着写，不适合直接搬 |
 

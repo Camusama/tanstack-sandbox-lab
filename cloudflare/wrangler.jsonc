@@ -1,0 +1,29 @@
+{
+  // Cloudflare Computer：一条对话一个 Durable Object，文件、对话和 agent 都在里面。只在本机跑，没有部署。
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "tanstack-sandbox-lab-computer",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-17",
+  // experimental：worker-shell 要用
+  "compatibility_flags": ["nodejs_compat", "experimental"],
+  "workers_dev": false,
+  "dev": { "ip": "127.0.0.1", "port": 3301 },
+
+  // 只从 .env 里拿这三个，别家的钥匙不进来
+  "secrets": { "required": ["LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL"] },
+
+  // 轻量 shell 和 JavaScript 都在临时造出来的 Worker 里跑
+  "worker_loaders": [{ "binding": "LOADER" }],
+
+  "durable_objects": { "bindings": [{ "name": "Computer", "class_name": "Computer" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Computer"] }],
+
+  // 真的 Linux。什么时候开、开多大，由 Durable Object 自己定
+  "containers": [
+    {
+      "class_name": "Computer",
+      "scheduling_policy": "durable_object",
+      "images": { "app": { "dockerfile": "./Dockerfile" } }
+    }
+  ]
+}

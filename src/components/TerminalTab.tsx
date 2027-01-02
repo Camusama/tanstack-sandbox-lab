@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { machineKey } from '../lib/queries'
+import { BACKENDS } from '../lib/computer-types'
+import type { Backend } from '../lib/computer-types'
 import type { CommandResult, Thread } from '../lib/types'
-import { execCommand } from '../server/functions'
+import { execCommand, execOnComputer } from '../server/functions'
 import { ErrorNote } from './ui'
 
 interface Entry {
   command: string
   result: CommandResult
+  /** 在 Cloudflare 上用哪种方式跑的 */
+  backend: Backend | null
 }
 
 /** 一条一条跑，不是常驻的 shell：cd 和变量不会留到下一条 */
@@ -16,11 +20,18 @@ export function TerminalTab({ thread }: { thread: Thread }) {
   const [log, setLog] = useState<Array<Entry>>([])
   const [text, setText] = useState('')
   const [recall, setRecall] = useState(0)
+  const [backend, setBackend] = useState<Backend | null>(thread.provider === 'cloudflare' ? 'worker-shell' : null)
   const screen = useRef<HTMLDivElement>(null)
 
   const run = useMutation({
-    mutationFn: (command: string) => execCommand({ data: { threadId: thread.id, command } }),
-    onSuccess: (result, command) => setLog((all) => [...all, { command, result }]),
+    mutationFn: async (command: string): Promise<Entry> => ({
+      command,
+      backend,
+      result: backend
+        ? await execOnComputer({ data: { threadId: thread.id, source: command, backend } })
+        : await execCommand({ data: { threadId: thread.id, command } }),
+    }),
+    onSuccess: (entry) => setLog((all) => [...all, entry]),
     onSettled: () =>
       Promise.all([
         client.invalidateQueries({ queryKey: machineKey(thread.id, thread.provider) }),
@@ -49,7 +60,7 @@ export function TerminalTab({ thread }: { thread: Thread }) {
             在 {thread.computer ? '家目录 ~' : '/workspace'} 里跑命令。每条都是新的 shell，要换目录就写成 cd 目录 && 命令。
           </p>
         )}
-        {log.map(({ command, result }, index) => (
+        {log.map(({ command, result, backend: on }, index) => (
           <div key={index}>
             <p className="break-words whitespace-pre-wrap text-accent">$ {command}</p>
             {result.stdout && (
@@ -60,7 +71,7 @@ export function TerminalTab({ thread }: { thread: Thread }) {
             )}
             <p className={result.exitCode === 0 ? 'text-muted' : 'text-danger'}>
               {result.timedOut ? '超时被停掉，' : ''}退出码 {result.exitCode}，
-              {(result.ms / 1000).toFixed(1)} 秒
+              {(result.ms / 1000).toFixed(result.ms < 1000 ? 2 : 1)} 秒{on && `，${on}`}
             </p>
           </div>
         ))}
@@ -80,6 +91,18 @@ export function TerminalTab({ thread }: { thread: Thread }) {
           setRecall(0)
         }}
       >
+        {backend && (
+          <select
+            aria-label="用哪种方式跑"
+            value={backend}
+            onChange={(event) => setBackend(event.target.value as Backend)}
+            className="h-9 rounded-md border border-line bg-panel px-1"
+          >
+            {BACKENDS.map((id) => (
+              <option key={id}>{id}</option>
+            ))}
+          </select>
+        )}
         <span aria-hidden className="text-accent">
           $
         </span>
@@ -97,7 +120,7 @@ export function TerminalTab({ thread }: { thread: Thread }) {
               recallTo(recall - 1)
             }
           }}
-          placeholder="输入命令，回车运行"
+          placeholder={backend === 'codemode' ? 'export default () => 1 + 1' : '输入命令，回车运行'}
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}

@@ -27,7 +27,7 @@ export const Route = createFileRoute('/')({
 /** 并排时照选的先后 */
 const inOrder = (a: Thread, b: Thread) => a.createdAt - b.createdAt || PROVIDER_IDS.indexOf(a.provider) - PROVIDER_IDS.indexOf(b.provider)
 
-const LABELS = { archil: 'Archil', e2b: 'E2B', sprites: 'Sprites' }
+const LABELS = { archil: 'Archil', e2b: 'E2B', sprites: 'Sprites', cloudflare: 'Cloudflare' }
 const name = ({ provider, mount }: Thread) => `${LABELS[provider]}${mount ? ` · ${MOUNT_LABELS[mount]}` : ''}`
 
 const VIEWS = [

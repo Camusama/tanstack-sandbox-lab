@@ -17,6 +17,7 @@
   --archil: light-dark(#c2410c, #fb923c);
   --sprites: light-dark(#7a4fd6, #b59bff);
   --e2b: light-dark(#1c7a45, #6fce98);
+  --cloudflare: light-dark(#a16207, #facc15);
 }
 
 @theme inline {

@@ -10,10 +10,11 @@ import {
 import { openaiCompatibleText } from '@tanstack/ai-openai/compatible'
 import { withSkills } from '@tanstack/ai-skills'
 import { reconstructChat, withPersistence } from '@tanstack/ai-persistence'
-import { systemPrompt } from '../agent/prompt.server'
+import { computerPrompt, systemPrompt } from '../agent/prompt.server'
 import { trackRun } from '../agent/runs.server'
 import { skillsFor } from '../agent/skills.server'
 import { machineTools } from '../agent/tools.server'
+import { cloudflare } from '../providers/cloudflare.server'
 import { lab, machineOf } from '../server/lab.server'
 
 function model() {
@@ -35,14 +36,20 @@ function lastWords(messages: ReadonlyArray<unknown>): string {
 }
 
 async function post(request: Request): Promise<Response> {
+  const body = await request.clone().text()
   const params = await chatParamsFromRequest(request)
   const { threads, work, watches, persistence, store } = lab()
   const thread = threads.get(params.threadId)
   if (!thread) return new Response('这条对话不存在', { status: 404 })
+  const words = lastWords(params.messages)
+  const title = words.split('\n')[0]!.slice(0, 40)
+  if (thread.provider === 'cloudflare') {
+    threads.touch(thread.id, title)
+    return cloudflare.chat(thread.id, request, { body, systemPrompt: computerPrompt(await store.list()), approval: thread.approval })
+  }
   if (await persistence.stores.runs.findActiveRun!(thread.id))
     return new Response('上一条还在回复', { status: 409 })
-  const words = lastWords(params.messages)
-  threads.touch(thread.id, words.split('\n')[0]!.slice(0, 40))
+  threads.touch(thread.id, title)
 
   const run = trackRun(params.runId)
   try {
@@ -75,6 +82,8 @@ async function post(request: Request): Promise<Response> {
 }
 
 function get(request: Request): Response | Promise<Response> {
+  const threadId = request.headers.get('x-thread')
+  if (threadId && lab().threads.get(threadId)?.provider === 'cloudflare') return cloudflare.history(threadId, request)
   const durability = memoryStream(request)
   if (durability.resumeFrom() !== null) return resumeServerSentEventsResponse({ adapter: durability })
   return reconstructChat(lab().persistence, request, {

@@ -1,8 +1,8 @@
 /** 新对话：在页面上选哪家的机器、~ 放在哪。打开「对比」就再选一边，两边各跑一遍同样的事 */
 import { useState } from 'react'
 import { Columns2 } from 'lucide-react'
-import { HOMES, MOUNT_LABELS, PROVIDER_IDS, R2_PROVIDERS } from '../lib/types'
-import type { ProviderId, ProviderInfo, Side, TrialMount } from '../lib/types'
+import { HOMES, inR2, MOUNT_LABELS, PROVIDER_IDS, R2_PROVIDERS } from '../lib/types'
+import type { ProviderInfo, Side, TrialMount } from '../lib/types'
 import { HomeInfo } from './MountInfo'
 import { Button, ProviderDot } from './ui'
 
@@ -20,6 +20,7 @@ function about(left: Side, right: Side | null): string {
     return left.provider === right.provider
       ? '比 ~ 的两种放法：放同样的文件，做同样的事，中途断一次机器。约 4 分钟'
       : '比两家的机器：装同一个助手，弄坏、睡着、到上限、删机器各来一次。约 6 分钟'
+  if (left.provider === 'cloudflare') return '完全用 Cloudflare Computer 自己那一套：文件和 agent 在一个 Durable Object 里，要 Linux 才开容器。在本机跑，要开着 Docker'
   if (!left.mount) return '~ 在你的 Archil 盘上，和另外两家的不通'
   if (left.provider === 'sprites' && left.mount === 'juicefs') return '你平时的 ~，会从 E2B 搬到 Sprites 上，共用它的对话一起过去'
   return ABOUT[left.mount]
@@ -30,8 +31,6 @@ function opponent({ provider, mount }: Side): Side {
   if (mount === 's3fs') return { provider, mount: 'juicefs' }
   return provider === 'sprites' ? { provider: 'e2b', mount: 'juicefs' } : { provider: 'sprites', mount: 'own' }
 }
-
-const inR2 = (id: ProviderId) => (R2_PROVIDERS as ReadonlyArray<ProviderId>).includes(id)
 
 function Choice({ label, options, children }: { label: string; options: number; children: React.ReactNode }) {
   return (
@@ -100,7 +99,7 @@ export function Start({ providers, busy, onStart }: { providers: Array<ProviderI
   const [right, setRight] = useState<Side | null>(null)
 
   const listed = order.map((id) => providers.find((item) => item.id === id)!)
-  // Archil 免费档一个月只有 1 小时，对比要反复弄断机器，不拿它来比
+  // Archil 免费档一个月只有 1 小时，对比要反复弄断机器，不拿它来比；Cloudflare 不是一台机器，也没法照着比
   const shown = right ? listed.filter(({ id }) => inR2(id)) : listed
   const compare = () => {
     if (right) return setRight(null)

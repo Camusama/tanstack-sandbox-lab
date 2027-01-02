@@ -53,7 +53,7 @@ export function SettingsSkills() {
 function SkillFile({ skill, path }: { skill: SkillInfo; path: string }) {
   const file = useQuery(skillFileQuery(skill.name, path))
   const providers = useQuery(providersQuery)
-  const blocked = (providers.data ?? []).filter(({ id }) => skill.blocked[id])
+  const blocked = (providers.data ?? []).filter(({ id }) => id !== 'cloudflare' && skill.blocked[id])
   return (
     <section aria-label={`${skill.name}/${path}`} className="flex min-h-0 min-w-0 flex-col">
       <div className="border-b border-line px-4 py-2 text-[13px]">

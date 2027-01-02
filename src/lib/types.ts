@@ -1,8 +1,9 @@
 /** 前后端共用的形状。这里不放任何服务器代码。 */
-export const PROVIDER_IDS = ['archil', 'e2b', 'sprites'] as const
+export const PROVIDER_IDS = ['archil', 'e2b', 'sprites', 'cloudflare'] as const
 export type ProviderId = (typeof PROVIDER_IDS)[number]
-/** 文件在 R2 里的两家，能互相换。Archil 的文件在它自己的盘上 */
+/** 文件在 R2 里的两家，能互相换。Archil 的在它自己的盘上；Cloudflare 的在每条对话自己的 Durable Object 里 */
 export const R2_PROVIDERS = ['e2b', 'sprites'] as const satisfies ReadonlyArray<ProviderId>
+export const inR2 = (id: ProviderId) => (R2_PROVIDERS as ReadonlyArray<ProviderId>).includes(id)
 
 // ---- 对话 ----
 
@@ -162,11 +163,11 @@ export const MOUNT_LABELS: Record<TrialMount, string> = { s3fs: 's3fs', juicefs:
 /** 新对话里选的一边：哪家的机器，~ 放在哪 */
 export interface Side {
   provider: ProviderId
-  /** Archil 只有它自己的盘，是 null */
+  /** Archil 和 Cloudflare 只有它们自己的放法，是 null */
   mount: TrialMount | null
 }
 /** 每家能选的 ~，第一个是默认 */
-export const HOMES: Record<ProviderId, ReadonlyArray<TrialMount>> = { e2b: ['juicefs', 's3fs'], sprites: ['own', 'juicefs'], archil: [] }
+export const HOMES: Record<ProviderId, ReadonlyArray<TrialMount>> = { e2b: ['juicefs', 's3fs'], sprites: ['own', 'juicefs'], archil: [], cloudflare: [] }
 
 // ---- 固定存储 ----
 

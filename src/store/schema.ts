@@ -1,5 +1,6 @@
 /** 对话、运行记录、审批、机器登记、存档，全部在一个 SQLite 文件里。 */
 import { DISKS_SQL } from '../disks/disk-table.server'
+import { CHAT_SQL } from './chat-schema'
 
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS threads (
@@ -13,38 +14,7 @@ CREATE TABLE IF NOT EXISTS threads (
   created_at integer NOT NULL,
   updated_at integer NOT NULL
 );
-CREATE TABLE IF NOT EXISTS messages (
-  thread_id text PRIMARY KEY NOT NULL,
-  messages_json text NOT NULL
-);
-CREATE TABLE IF NOT EXISTS runs (
-  run_id text PRIMARY KEY NOT NULL,
-  thread_id text NOT NULL,
-  status text NOT NULL,
-  started_at integer NOT NULL,
-  finished_at integer,
-  error text,
-  error_code text,
-  usage_json text
-);
-CREATE INDEX IF NOT EXISTS runs_thread ON runs (thread_id, started_at);
-CREATE TABLE IF NOT EXISTS interrupts (
-  interrupt_id text PRIMARY KEY NOT NULL,
-  run_id text NOT NULL,
-  thread_id text NOT NULL,
-  status text NOT NULL,
-  requested_at integer NOT NULL,
-  resolved_at integer,
-  payload_json text NOT NULL,
-  response_json text
-);
-CREATE INDEX IF NOT EXISTS interrupts_thread ON interrupts (thread_id, requested_at);
-CREATE TABLE IF NOT EXISTS metadata (
-  scope text NOT NULL,
-  key text NOT NULL,
-  value_json text NOT NULL,
-  PRIMARY KEY (scope, key)
-);
+${CHAT_SQL}
 CREATE TABLE IF NOT EXISTS sandbox_instances (
   key text PRIMARY KEY NOT NULL,
   provider text NOT NULL,

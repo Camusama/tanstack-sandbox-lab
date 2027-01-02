@@ -3,7 +3,6 @@
  * 四个 store 的规则见 https://tanstack.com/ai/latest/docs/persistence/build-your-own-chat-adapter ，
  * tests/persistence.test.ts 用官方的 conformance 套件验证。
  */
-import type { DatabaseSync } from 'node:sqlite'
 import {
   defineAIPersistence,
   defineInterruptStore,
@@ -16,9 +15,19 @@ import type { ModelMessage } from '@tanstack/ai'
 
 type Row = Record<string, unknown>
 
+type Value = string | number | null
+/** 只用到这几个方法。本机给的是 node:sqlite，Durable Object 里给的是它自己的 SQLite（cloudflare/src/computer.ts） */
+export interface ChatDatabase {
+  prepare: (sql: string) => {
+    get: (...values: Array<Value>) => Row | undefined
+    all: (...values: Array<Value>) => Array<Row>
+    run: (...values: Array<Value>) => unknown
+  }
+}
+
 const json = (value: unknown) => (value === undefined ? null : JSON.stringify(value))
 
-function messageStore(db: DatabaseSync) {
+function messageStore(db: ChatDatabase) {
   const select = db.prepare('SELECT messages_json FROM messages WHERE thread_id = ?')
   const upsert = db.prepare(
     `INSERT INTO messages (thread_id, messages_json) VALUES (?, ?)
@@ -54,7 +63,7 @@ function toRun(row: Row): RunRecord {
   }
 }
 
-function runStore(db: DatabaseSync) {
+function runStore(db: ChatDatabase) {
   const select = db.prepare('SELECT * FROM runs WHERE run_id = ?')
   const insert = db.prepare(
     `INSERT INTO runs (run_id, thread_id, status, started_at) VALUES (?, ?, ?, ?)
@@ -113,7 +122,7 @@ function toInterrupt(row: Row): InterruptRecord {
   }
 }
 
-function interruptStore(db: DatabaseSync) {
+function interruptStore(db: ChatDatabase) {
   const insert = db.prepare(
     `INSERT INTO interrupts (interrupt_id, run_id, thread_id, status, requested_at, payload_json, response_json)
      VALUES (?, ?, ?, 'pending', ?, ?, ?) ON CONFLICT(interrupt_id) DO NOTHING`,
@@ -159,7 +168,7 @@ function interruptStore(db: DatabaseSync) {
   })
 }
 
-function metadataStore(db: DatabaseSync) {
+function metadataStore(db: ChatDatabase) {
   const select = db.prepare('SELECT value_json FROM metadata WHERE scope = ? AND key = ?')
   const upsert = db.prepare(
     `INSERT INTO metadata (scope, key, value_json) VALUES (?, ?, ?)
@@ -181,7 +190,7 @@ function metadataStore(db: DatabaseSync) {
   })
 }
 
-export function sqlitePersistence(db: DatabaseSync) {
+export function sqlitePersistence(db: ChatDatabase) {
   return defineAIPersistence({
     stores: {
       messages: messageStore(db),

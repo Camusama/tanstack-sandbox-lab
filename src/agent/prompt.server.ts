@@ -1,4 +1,4 @@
-import { HOME_DIR, STORE_MOUNT } from '../lib/types'
+import { HOME_DIR, STORE_FILES, STORE_MOUNT, WORKSPACE } from '../lib/types'
 import type { ProviderId, StoreFile, Thread, TrialMount } from '../lib/types'
 import { providerInfo, providerRoot } from '../providers/providers.server'
 
@@ -64,6 +64,23 @@ function place({ mount, computer, provider }: Thread): Array<string> {
   return workspace(provider)
 }
 
+const saved = (store: Array<StoreFile>) =>
+  store.filter((file) => file.content.trim()).map((file) => `<${file.name}>\n${file.content}\n</${file.name}>`)
+
+/** Cloudflare Computer 上用的是官方自带的工具，工具怎么用它自己有说明，这里只补它不知道的 */
+export const computerPrompt = (store: Array<StoreFile>) =>
+  [
+    '你是一个能动手的助手，跑在 Cloudflare Computer 上，用工具读写文件、执行命令。',
+    `文件都在 ${WORKSPACE}，存在这条对话自己的 Durable Object 里。exec 有三种 backend，用的是同一批文件：worker-shell 是 JavaScript 写的 bash，马上就能用，但没有 npm、python、git 这些程序；codemode 直接跑一段 JavaScript 模块；container-shell 是真的 Linux（Debian，有 node、npm、python3、git，能用 apt 装别的），第一次要等几秒开机。能用前两种做完的就不要开容器。`,
+    `容器闲 5 分钟会停掉，停了 ${WORKSPACE} 里的文件都在，装在别处的软件和后台的程序没了。`,
+    '只有 container-shell 能上网，而且只能访问 HTTPS 网站和 Debian 的软件源。现在没有网页预览，起了网页服务用户也打不开；用户要网页时把文件写好，用 curl 确认能访问，并照实说明。',
+    `用户有两个固定文件：${STORE_FILES.join(' 是给你的人设，')} 是要你记住的事。只有用户自己能在页面左下角改；要改时把建议的内容写在回答里。`,
+    '工具被用户拒绝时，不要换个写法重试，先问用户想怎么做。',
+    '做完要自己验证一遍再说做完了。没成功就照实说。',
+    '用用户的语言回答，简短直接。',
+    ...saved(store),
+  ].join('\n')
+
 export function systemPrompt(thread: Thread, store: Array<StoreFile>): string {
   const { label, previewPort } = providerInfo(thread.provider)
   return [
@@ -80,8 +97,6 @@ export function systemPrompt(thread: Thread, store: Array<StoreFile>): string {
     '工具被用户拒绝时，不要换个写法重试，先问用户想怎么做。',
     '做完要自己验证一遍再说做完了。没成功就照实说。',
     '用用户的语言回答，简短直接。',
-    ...store
-      .filter((file) => file.content.trim())
-      .map((file) => `<${file.name}>\n${file.content}\n</${file.name}>`),
+    ...saved(store),
   ].join('\n')
 }

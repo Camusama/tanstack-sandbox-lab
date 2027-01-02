@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { getMachine, getSkillFile, getSkills, getSkillsFolder, getStore, getWork, isAwake, listFiles, listProviders, listThreads, listWatches } from '../server/functions'
+import { getComputer, getMachine, getSkillFile, getSkills, getSkillsFolder, getStore, getWork, isAwake, listFiles, listProviders, listThreads, listWatches } from '../server/functions'
 import type { ProviderId } from './types'
 
 export const threadsQuery = queryOptions({ queryKey: ['threads'], queryFn: () => listThreads() })
@@ -39,6 +39,15 @@ export const machineQuery = (threadId: string, provider: ProviderId) =>
     queryFn: () => getMachine({ data: { threadId } }),
     // 只查登记，不碰机器。回复到一半换了机器，页面几秒内能跟上
     refetchInterval: 3000,
+  })
+
+/** Cloudflare Computer 现在的样子 */
+export const computerQuery = (threadId: string) =>
+  queryOptions({
+    queryKey: [...machineKey(threadId, 'cloudflare'), 'computer'],
+    queryFn: () => getComputer({ data: { threadId } }),
+    refetchInterval: 3000,
+    retry: false,
   })
 
 /** 醒没醒要问服务商，所以问得慢一些。问不会叫醒它 */

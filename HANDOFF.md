@@ -7,7 +7,7 @@
 
 ## 在做什么
 
-一个全部用 TanStack 搭的网页工作台：一条对话配一台沙箱机器，可以在 E2B 和 Sprites 之间切换，默认 E2B；也可以选 Archil（家目录在它的盘上）。
+一个全部用 TanStack 搭的网页工作台：一条对话配一台沙箱机器，可以在 E2B 和 Sprites 之间切换，默认 E2B；也可以选 Archil（家目录在它的盘上），或 Cloudflare（完全用 Cloudflare Computer 自己那一套）。
 业务上要体现**存算分离**，固定存储在机器外面，有两个用处：
 人设和记忆在页面上编辑、沙箱只能读；任务做出来的文件写在挂载的盘上，机器断了换一台接着做。
 功能组织参考 [hatch-os-lab](https://github.com/Camusama/hatch-os-lab)，不做它的 OS 部分。
@@ -18,7 +18,9 @@
 - 新起项目，全站用 TanStack 这一套；hatch-os-lab 只参考功能，不改它。不用自己实现 OS。
 - 代码放 GitHub Camusama 账号下的独立仓库，**公开**。每次改完都 commit 并 push。
 - 提交信息和 PR 不加 AI 署名。
-- **Cloudflare 的沙箱去掉了**，只留 Sprites 和 E2B。以前的实现在 git 历史里（`worker/` 目录）。
+- 最早那版 Cloudflare 沙箱去掉了，实现在 git 历史里（`worker/` 目录）。
+  **2027-01-01 又加回一个选项**：和 E2B、Sprites、Archil 并列，完全用 Cloudflare Computer 自己那一套，演示它会长什么样。不新建仓库。这个仓库从头到尾是为了学习，别的部分保持市面上最标准的做法，不许弄乱。
+  只在本机跑，主人没有同意过部署。
 - 页面上能编辑 `Memory.md` 和 `Personal.md`，它们在固定的存储里，沙箱只能读这两个。
 - 固定存储用 **Cloudflare R2，要挂载**，放本机太简陋。只用桶 `tanstack-sandbox-lab`，主人别的桶不许碰。
 - 页面要有信息图标：一句话说存储在哪，下面用真实代码片段讲后端怎么走 S3 API、怎么挂到机器上，不要大段文字。
@@ -55,7 +57,7 @@
 
 **2027-01-01 的状态：手上没有做到一半的事。** 主人要的都做完、推送了，本机 3300 跑的是最新代码。
 
-- 最近做完的：整理代码，按用途分了 `disks`、`mounts`、`providers`，加了最小例子，功能没变。再往前：新对话页直接选机器和 `~`，打开「对比」多一边；对比的每一步能看到真实命令、返回和 R2 请求；E2B 接上 JuiceFS 再和 Sprites 比。
+- 最近做完的：加了 Cloudflare Computer 选项，见「Cloudflare Computer」。再往前：整理代码，按用途分了 `disks`、`mounts`、`providers`，加了最小例子，功能没变。再往前：新对话页直接选机器和 `~`，打开「对比」多一边；对比的每一步能看到真实命令、返回和 R2 请求；E2B 接上 JuiceFS 再和 Sprites 比。
   主人准备拿它给别人演示，顺序见 README「新建对话」。
 - 等主人定的（没定之前都不要动）：
   - Sprites 要不要长期留。
@@ -95,7 +97,12 @@
 - 工具跟着 `~` 走（2027-01-01）：页面上用真模型装了 Git、Java、Claude Code，断掉机器后在另一条对话里直接用，再换到 Sprites 上编译运行了 Java。
   登录 Claude Code 只走到它的欢迎页，没有用真账号登录过。
 
+- Cloudflare Computer（2027-01-01）：页面上用真模型走过批准、刷新后接着看、中途停下（容器里的程序真的停了）、停掉容器文件还在、服务重启后文件和对话还在；`pnpm live-cloudflare` 通过。
+  加它的同时在页面上用真模型重跑过 E2B 的 `~` 和两个对比，结果照旧。Archil 这次没有重跑。
+
 没验证的：
+
+- Cloudflare Computer：只在本机的 `wrangler dev` 里跑过，没有部署，线上的快慢、费用、休眠都没测。容器闲 5 分钟自己停，是把时间调成 20 秒试的：页面开着也会停，跑得比这更久的命令不会被停掉。
 
 - 我的电脑：真的闲 4 小时后自动收起来没有等过（自动测试里拨快时间测了）；几万个文件以上的家目录没有试过，最多试过 1.2 万个。JuiceFS 连着挂几天、回收站到期清理没有等过。
 
@@ -134,6 +141,10 @@ src/providers/providers.server.ts 各家的配置，加一家从这里开始
 src/providers/sprites.server.ts   官方 Sprites 包的补丁，见下
 src/providers/archil.server.ts    Archil 的沙箱，接成 SandboxProvider；人设和记忆的副本
 src/providers/model-access.server.ts  沙箱里的脚本怎么调大模型；preview-proxy.server.ts 预览转发
+
+src/providers/cloudflare.server.ts  要用时把 cloudflare/ 在本机跑起来，再把请求转给它
+cloudflare/src/computer.ts        Cloudflare Computer：一条对话一个 Durable Object，文件、对话、agent、三种执行方式
+cloudflare/                       其余：index 是入口，egress 管容器能上哪些网站，network/ 堵住局域网，docker.sh 是 wrangler 用的 docker
 
 src/disks/disk.ts                 盘的接口，照 Archil。下面四种实现，一种一个文件
 src/disks/juicefs-disk.server.ts  JuiceFS 加 R2（E2B、Sprites）；机器里跑的是 juicefs.py
@@ -261,6 +272,24 @@ src/components/                   页面；Start 是新对话的选择页，Dril
 - SDK 里一个程序的输出只能有一个读者：先调 `wait()`，`output` 就读不到东西了。
 - 对话有了消息就不能在 Archil 和另外两家之间换，文件不在一处。
 - `pnpm live-archil` 约用 2 分钟机器时间，用自己的 `test-…` 文件夹，跑完删掉。
+
+## Cloudflare Computer
+
+- 不走机器那一套（`machines`、`disks` 都不碰）。`/api/chat` 看到是它的对话，就把请求原样转给 Worker，回答也原样递回来；文件、终端、停下、删除也是转过去。对话记录在 Durable Object 里，`data/lab.db` 里只有 `threads` 那一行。
+- **都用官方现成的**：`withWorkspace`、三个 backend、`createTanStackTools`。「先问我」就是它的 `approve: 'mutating'`。页面上「刚才发生的」来自它的 `observer`，没有写死的。
+- 对话表的建表语句和读写和本机共用（`chat-schema.ts`、`chat-persistence.server.ts`），只换了底下的 SQLite。
+- 页面刷新后接着看回答的请求里没有对话编号，所以 `Chat.tsx` 每个请求带上 `x-thread`，后端才知道去哪一家取。
+- **Worker 怎么起来**：第一次用到时 `cloudflare.server.ts` 起 `wrangler dev`，端口 3301，日志在 `data/cloudflare.log`，数据在 `data/cloudflare/`（删了文件和对话就没了）。已经有一个在跑就直接用。
+  终端里 Ctrl-C 会一起停。用 `kill` 停本机服务时它会留着，下次接着用；**改了 `cloudflare/` 里的 Dockerfile、`start.sh`、`network/` 或升级了包，要先停掉它**，`src/` 里的改动它自己会更新，但更新前开着的容器要先点「停掉容器」，不然下一条命令会卡一分钟再报错（防火墙只认原来的端口）。
+- Worker 只听 127.0.0.1，而且要带 `x-lab` 头才理，别的网站借浏览器发不了这个头。它只从 `.env` 拿 `LLM_` 开头的三个，容器里一个都没有。
+- **容器碰不到这台电脑**，这是自己加的，别拆：
+  - 官方的本机版把局域网地址放过去了，没加之前从容器里真的连上过大模型网关和电脑的 SSH。`network/` 在它管网络的镜像上加了防火墙规则。线上没有这个问题，是 Cloudflare 自己管的。
+  - 别的 HTTP 和 HTTPS 都经过 `egress.ts`，只放行 HTTPS 域名和 `deb.debian.org`。容器要信它的证书，在 `start.sh` 里加；Node 不看系统证书，镜像里给 `node` 包了一层。
+  - `network/Dockerfile` 里的版本要和 wrangler 里写的一样（`grep proxy-everything node_modules/wrangler/wrangler-dist/cli.js`）。升级 wrangler 或 `@cloudflare/computer` 后跑一遍 `pnpm live-cloudflare`，它会试着从容器连这台电脑。
+  - 本机版给容器开了 `SYS_ADMIN`（挂 FUSE 要用），所以它的隔离不如 E2B、Sprites 那种虚拟机，不要拿来跑来路不明的东西。
+- 这台 Mac 没装 buildx，wrangler 打镜像会报 `unknown flag: --load`，`docker.sh` 把那两个参数去掉了；装了 buildx 就原样走。
+- 官方标着「实验」的是 `worker-shell` 和 `container-shell`，升级时可能要跟着改。
+- 没接的：网页预览、skill、定时检查、对比、人设和记忆挂进机器（它们只写在系统提示里）。
 
 ## Skill
 
